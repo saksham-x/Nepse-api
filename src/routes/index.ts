@@ -8,6 +8,7 @@ import { meRouter } from '../modules/portfolios/me.routes.js';
 import { memberRouter } from '../modules/portfolios/member.routes.js';
 import { indicatorsRouter } from '../modules/indicators/indicators.routes.js';
 import { instrumentsRouter } from '../modules/instruments/instruments.routes.js';
+import { getActiveSyncScheduler } from '../modules/ingestion/sync-scheduler.js';
 import { lastSuccessfulSyncAt } from '../modules/market-data/market-data.repository.js';
 import { marketDataRouter } from '../modules/market-data/market-data.routes.js';
 
@@ -17,7 +18,15 @@ apiRouter.get('/health', async (req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
     const lastSync = await lastSuccessfulSyncAt();
-    res.json({ data: { status: 'ok', database: 'up', uptimeSeconds: Math.round(process.uptime()), lastSuccessfulSyncAt: lastSync?.toISOString() ?? null } });
+    res.json({
+      data: {
+        status: 'ok',
+        database: 'up',
+        uptimeSeconds: Math.round(process.uptime()),
+        lastSuccessfulSyncAt: lastSync?.toISOString() ?? null,
+        syncScheduler: getActiveSyncScheduler()?.status() ?? { enabled: false },
+      },
+    });
   } catch (err) {
     req.log.error({ err }, 'health check: database unreachable');
     res.status(503).json({ data: { status: 'degraded', database: 'down', uptimeSeconds: Math.round(process.uptime()) } });

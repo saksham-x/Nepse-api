@@ -48,6 +48,15 @@ const envSchema = z.object({
   SYNC_SYMBOLS: csv.transform((list) => list.map((s) => s.toUpperCase())),
   SYNC_MAX_CONSECUTIVE_FAILURES: int(10, 1),
   SYNC_INTERVAL_MINUTES: int(0),
+  /** Cron expressions for the in-process sync scheduler, separated by ';'. Empty = off. */
+  SYNC_CRON: z
+    .string()
+    .default('')
+    .transform((v) => v.split(';').map((s) => s.trim()).filter(Boolean)),
+  /** Timezone SYNC_CRON is read in (NEPSE trades in Nepal time). */
+  SYNC_CRON_TZ: z.string().default('Asia/Kathmandu'),
+  /** Run one sync as soon as the API starts (only when SYNC_CRON is set). */
+  SYNC_ON_STARTUP: bool,
   INGESTION_LOCK_TTL_SECONDS: int(1800, 60),
 
   QUOTE_MAX_AGE_SECONDS: int(300, 1),

@@ -74,8 +74,24 @@ npm run sync -- --force                   # also refetch instruments already fin
 
 Each run fetches one snapshot per instrument and stores that session's daily candle, the latest quote, and the instrument's name, sector and type. Run it on a schedule: once after the market closes gives final candles, and every few minutes during trading keeps quotes and the provisional candle current. Use either:
 
-- an external scheduler such as cron, systemd timers or Windows Task Scheduler (recommended), or
-- the in-process scheduler: set `SYNC_INTERVAL_MINUTES` > 0 on the API server.
+- an external scheduler such as cron, systemd timers or Windows Task Scheduler, or
+- the in-process **cron scheduler**: set `SYNC_CRON` on the API server (below), or
+- the simpler fixed interval: set `SYNC_INTERVAL_MINUTES` > 0 (ignored when `SYNC_CRON` is set).
+
+#### Cron scheduler
+
+`SYNC_CRON` takes one or more cron expressions separated by `;`, read in `SYNC_CRON_TZ` (default `Asia/Kathmandu`). A sync runs whenever any expression matches. NEPSE trades Sunday to Thursday, 11:00–15:00 Nepal time, so a good default is:
+
+```env
+# every 5 min while trading, at the close, and a final pass for final candles
+SYNC_CRON=*/5 11-14 * * 0-4;0 15 * * 0-4;20 15 * * 0-4
+SYNC_CRON_TZ=Asia/Kathmandu
+SYNC_ON_STARTUP=true   # also sync once when the API starts
+```
+
+Runs never overlap: a fire during a run is skipped, and the ingestion lock also stops overlap with a manual `npm run sync`. Shutdown stops the schedule and lets a running sync finish its current item. `GET /api/v1/health` reports `syncScheduler` with `nextRunAt`, `running` and the last run's outcome. This works for a single API instance. With several instances, set `SYNC_CRON` on only one of them, or use an external scheduler.
+
+Exchange holidays aren't known to the schedule. On a holiday the runs still happen. Because the previous session is already final, the incremental sync should skip most instruments.
 
 Exit codes: `0` succeeded, `1` failed, `2` partial, `3` another run holds the lock.
 
@@ -434,7 +450,7 @@ Indicators are not stored; they are cheap to compute on read.
 
 The database lock already prevents overlapping ingestion across processes. Before scaling out, though:
 
-1. Set `SYNC_INTERVAL_MINUTES=0` on API instances and run `sync` from a single external scheduler.
+1. Set `SYNC_INTERVAL_MINUTES=0` and leave `SYNC_CRON` empty on all API instances but one (or on all of them, and run `sync` from a single external scheduler).
 2. The API rate limiter keeps counts in memory per process. Use a shared store if limits must be global.
 3. The on-demand quote refresh only de-duplicates within a process, and each process runs its own provider throttle. Total upstream request rates grow with the number of instances, so keep `QUOTE_ON_DEMAND_REFRESH=false` or lower the provider rate.
 4. Set `TRUST_PROXY` to match your load balancer so rate limiting sees client IPs.

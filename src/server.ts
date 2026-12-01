@@ -4,6 +4,12 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { prisma } from './config/prisma.js';
 import { getIngestionService, IngestionLockedError } from './modules/ingestion/ingestion.service.js';
+import {
+  createSyncScheduler,
+  setActiveSyncScheduler,
+  validateCronExpressions,
+  type SyncScheduler,
+} from './modules/ingestion/sync-scheduler.js';
 import { attachRealtime } from './modules/realtime/realtime.server.js';
 
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -36,7 +42,21 @@ function scheduleNextSync(): void {
   }, env.SYNC_INTERVAL_MINUTES * 60_000);
 }
 
-if (env.SYNC_INTERVAL_MINUTES > 0) {
+// Cron scheduler (SYNC_CRON) takes precedence over the fixed interval.
+let cronScheduler: SyncScheduler | undefined;
+if (env.SYNC_CRON.length > 0) {
+  validateCronExpressions(env.SYNC_CRON, env.SYNC_CRON_TZ);
+  if (env.SYNC_INTERVAL_MINUTES > 0) logger.warn('SYNC_CRON is set, so SYNC_INTERVAL_MINUTES is ignored');
+  cronScheduler = createSyncScheduler({
+    expressions: env.SYNC_CRON,
+    timezone: env.SYNC_CRON_TZ,
+    run: (signal) => getIngestionService().runSync({ signal }),
+    logger,
+  });
+  setActiveSyncScheduler(cronScheduler);
+  cronScheduler.start();
+  if (env.SYNC_ON_STARTUP) void cronScheduler.runNow();
+} else if (env.SYNC_INTERVAL_MINUTES > 0) {
   logger.info({ everyMinutes: env.SYNC_INTERVAL_MINUTES }, 'in-process sync scheduler enabled');
   scheduleNextSync();
 }
@@ -59,12 +79,14 @@ async function shutdown(signal: string): Promise<void> {
 
   shutdownController.abort();
   clearTimeout(schedulerTimer);
+  const cronStopped = cronScheduler?.stop();
   await realtime.close();
   const closed = new Promise<void>((resolve) => server.close(() => resolve()));
   server.closeIdleConnections();
   await closed;
   // Let an in-progress sync stop at its next item and record its final status.
   await runningSync;
+  await cronStopped;
   await prisma.$disconnect();
   logger.info('shutdown complete');
   process.exit(0);
