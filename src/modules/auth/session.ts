@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Request, Response } from 'express';
-import type { Session, User } from '@prisma/client';
+import type { Session } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
+import { accessOf, roleInclude, type Access, type UserWithRole } from '../rbac/rbac.js';
 
 export const SESSION_COOKIE = 'nepse_sid';
 /** lastSeenAt is refreshed at most this often, to avoid a write per request. */
@@ -11,8 +12,9 @@ const TOUCH_INTERVAL_MS = 5 * 60_000;
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export interface AuthContext {
-  user: User;
+  user: UserWithRole;
   session: Session;
+  access: Access;
 }
 
 export function readCookie(req: Request, name: string): string | undefined {
@@ -46,7 +48,7 @@ export async function createSession(req: Request, res: Response, userId: number)
 export async function resolveSession(req: Request): Promise<AuthContext | null> {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
-  const session = await prisma.session.findUnique({ where: { id: hashToken(token) }, include: { user: true } });
+  const session = await prisma.session.findUnique({ where: { id: hashToken(token) }, include: { user: { include: roleInclude } } });
   if (!session) return null;
   if (session.expiresAt <= new Date() || session.user.status !== 'ACTIVE') {
     await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
@@ -56,7 +58,7 @@ export async function resolveSession(req: Request): Promise<AuthContext | null> 
     await prisma.session.update({ where: { id: session.id }, data: { lastSeenAt: new Date() } }).catch(() => undefined);
   }
   const { user, ...rest } = session;
-  return { user, session: rest };
+  return { user, session: rest, access: accessOf(user) };
 }
 
 export async function destroySession(req: Request, res: Response): Promise<void> {

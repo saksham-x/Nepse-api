@@ -84,8 +84,10 @@ platformRouter.patch('/users/:userId', async (req, res) => {
   if (id === me.id) throw new AppError(409, ErrorCode.INVALID_STATE, "You can't change your own account here");
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) throw AppError.notFound(ErrorCode.NOT_FOUND, 'User not found');
+  const roleKey = body.platformRole === 'PLATFORM_ADMIN' ? 'admin' : body.platformRole === 'USER' ? 'user' : null;
+  const role = roleKey ? await prisma.role.findUnique({ where: { key: roleKey } }) : null;
   await prisma.$transaction([
-    prisma.user.update({ where: { id }, data: body }),
+    prisma.user.update({ where: { id }, data: { ...body, ...(role ? { roleId: role.id } : {}) } }),
     // Suspending signs the user out everywhere.
     ...(body.status === 'SUSPENDED' ? [prisma.session.deleteMany({ where: { userId: id } })] : []),
   ]);

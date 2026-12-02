@@ -3,6 +3,7 @@ import { prisma } from '../config/prisma.js';
 import { authRouter } from '../modules/auth/auth.routes.js';
 import { requireAuth } from '../modules/auth/auth.middleware.js';
 import { platformRouter } from '../modules/platform/platform.routes.js';
+import { consoleRouter } from '../modules/rbac/console.routes.js';
 import { adminRouter } from '../modules/portfolios/admin.routes.js';
 import { meRouter } from '../modules/portfolios/me.routes.js';
 import { memberRouter } from '../modules/portfolios/member.routes.js';
@@ -44,3 +45,5 @@ apiRouter.use('/me', meRouter);
 apiRouter.use('/portfolios/:portfolioId/admin', requireAuth, adminRouter);
 apiRouter.use('/portfolios/:portfolioId', requireAuth, memberRouter);
 apiRouter.use('/platform', platformRouter);
+// Admin portal console: sign-up approval, users, roles and permissions (permission-guarded).
+apiRouter.use('/admin', consoleRouter);

@@ -5,6 +5,7 @@ import { prisma } from '../../config/prisma.js';
 import { AppError, ErrorCode } from '../../common/errors/app-error.js';
 import { auth } from '../auth/auth.middleware.js';
 import { adminSessionActive } from '../auth/session.js';
+import { PERMISSIONS } from '../rbac/permissions.js';
 
 /**
  * Roles, from most to least access:
@@ -14,8 +15,9 @@ import { adminSessionActive } from '../auth/session.js';
  *   transactions, touch cash, decide exits or change settings.
  * - MEMBER: the member area only.
  *
- * A platform admin with an active admin session can read any portfolio (as if
- * ADMIN) but never change it: the support "view as admin" mode.
+ * A platform admin with an active admin session, or anyone whose role has
+ * groups.view_all, can read any portfolio (as if ADMIN) but never change it:
+ * the support "view as admin" mode.
  */
 export interface PortfolioContext {
   portfolio: Portfolio;
@@ -51,7 +53,7 @@ export function portfolioAccess(minRole: MemberRole): RequestHandler {
     let ctx: PortfolioContext | null = null;
     if (active && RANK[active.role] >= RANK[minRole]) {
       ctx = { portfolio, membership: active, role: active.role, readOnly: false };
-    } else if (user.platformRole === 'PLATFORM_ADMIN' && adminSessionActive(session)) {
+    } else if ((user.platformRole === 'PLATFORM_ADMIN' && adminSessionActive(session)) || req.auth!.access.isAdmin || req.auth!.access.permissions.has(PERMISSIONS.GROUPS_VIEW_ALL)) {
       ctx = { portfolio, membership: active, role: 'ADMIN', readOnly: true };
     }
     if (!ctx) {

@@ -8,6 +8,10 @@ import { kathmanduDate, tradeDateToDb } from '../../common/utils/time.js';
 import { audit, serializeAudit } from '../audit/audit.js';
 import { getIngestionService } from '../ingestion/ingestion.service.js';
 import { notify } from '../notifications/notify.js';
+import { sendMailInBackground } from '../mail/mailer.js';
+import { invitationEmail } from '../mail/templates.js';
+import { PERMISSIONS } from '../rbac/permissions.js';
+import { can, requirePermission } from '../rbac/rbac.js';
 import { Dec, ZERO } from './ledger.js';
 import { paymentDetails, portfolioInfo, serializeDeposit, serializeExit, serializeHolding } from './member.routes.js';
 import { idOf, pctx, portfolioAccess } from './portfolio.access.js';
@@ -138,6 +142,10 @@ adminRouter.post('/invitations', adminOnly, async (req, res) => {
   const ctx = pctx(req);
   const body = z.object({ email: z.string().trim().toLowerCase().email(), role: z.enum(['ADMIN', 'LEADER', 'MEMBER']).default('MEMBER') }).parse(req.body);
   if (ctx.portfolio.type === 'SOLO') throw new AppError(409, ErrorCode.INVALID_STATE, 'Solo portfolios have only one member. Change the type in Settings first.');
+  // Managers invite investors. Bringing someone in as co-manager or leader is a role decision.
+  if (body.role !== 'MEMBER' && !can(req, PERMISSIONS.GROUPS_ASSIGN_ROLES)) {
+    throw new AppError(403, ErrorCode.FORBIDDEN, 'You can invite people as members only. An admin sets group roles.', { permission: PERMISSIONS.GROUPS_ASSIGN_ROLES });
+  }
   const user = await prisma.user.findUnique({ where: { email: body.email } });
   if (user) {
     const existing = await prisma.membership.findUnique({ where: { portfolioId_userId: { portfolioId: ctx.portfolio.id, userId: user.id } } });
@@ -150,8 +158,24 @@ adminRouter.post('/invitations', adminOnly, async (req, res) => {
   if (user) {
     await notify([user.id], { type: 'INVITATION', portfolioId: ctx.portfolio.id, title: `You're invited to ${ctx.portfolio.name}`, body: `${req.auth!.user.name} invited you as ${body.role.toLowerCase()}.`, link: '/app' });
   }
+  sendMailInBackground(
+    invitationEmail({ to: body.email, groupName: ctx.portfolio.name, inviterName: req.auth!.user.name, role: body.role, contributionAmount: num(ctx.portfolio.contributionAmount), hasAccount: !!user }),
+  );
   await audit(req, { portfolioId: ctx.portfolio.id, action: 'member.invite', entityType: 'invitation', entityId: inv.id, summary: `Invited ${body.email} as ${body.role.toLowerCase()}` });
   res.status(201).json({ data: { id: inv.id, email: inv.email, role: inv.role, createdAt: inv.createdAt.toISOString(), userExists: !!user } });
+});
+
+/** Sends the invitation email again (e.g. it went to spam or SMTP was set up later). */
+adminRouter.post('/invitations/:invitationId/resend', adminOnly, async (req, res) => {
+  const ctx = pctx(req);
+  const inv = await prisma.invitation.findFirst({ where: { id: idOf(req.params.invitationId), portfolioId: ctx.portfolio.id, status: 'PENDING' } });
+  if (!inv) throw AppError.notFound(ErrorCode.NOT_FOUND, 'Invitation not found');
+  const user = await prisma.user.findUnique({ where: { email: inv.email }, select: { id: true } });
+  sendMailInBackground(
+    invitationEmail({ to: inv.email, groupName: ctx.portfolio.name, inviterName: req.auth!.user.name, role: inv.role, contributionAmount: num(ctx.portfolio.contributionAmount), hasAccount: !!user }),
+  );
+  await audit(req, { portfolioId: ctx.portfolio.id, action: 'member.invite_resend', entityType: 'invitation', entityId: inv.id, summary: `Resent the invitation email to ${inv.email}` });
+  res.status(204).end();
 });
 
 adminRouter.delete('/invitations/:invitationId', adminOnly, async (req, res) => {
@@ -174,13 +198,20 @@ async function assertAnotherAdmin(portfolioId: number, membershipId: number) {
   if (admins === 0) throw new AppError(409, ErrorCode.INVALID_STATE, 'A portfolio needs at least one admin');
 }
 
-adminRouter.patch('/members/:membershipId', adminOnly, async (req, res) => {
-  const ctx = pctx(req);
-  const { role } = z.object({ role: z.enum(['ADMIN', 'LEADER', 'MEMBER']) }).parse(req.body);
-  const m = await activeMember(ctx.portfolio.id, idOf(req.params.membershipId));
-  if (m.role === 'ADMIN' && role !== 'ADMIN') await assertAnotherAdmin(ctx.portfolio.id, m.id);
+/** Changing someone's role inside a group. Also reachable for any group at PATCH /admin/groups/:id/members/:membershipId. */
+export async function setMemberRole(req: import('express').Request, portfolioId: number, membershipId: number, role: 'ADMIN' | 'LEADER' | 'MEMBER') {
+  const m = await activeMember(portfolioId, membershipId);
+  if (m.role === role) return;
+  if (m.role === 'ADMIN' && role !== 'ADMIN') await assertAnotherAdmin(portfolioId, m.id);
   await prisma.membership.update({ where: { id: m.id }, data: { role } });
-  await audit(req, { portfolioId: ctx.portfolio.id, action: 'member.role', entityType: 'membership', entityId: m.id, summary: `Changed ${m.user.name}'s role from ${m.role.toLowerCase()} to ${role.toLowerCase()}` });
+  await audit(req, { portfolioId, action: 'member.role', entityType: 'membership', entityId: m.id, summary: `Changed ${m.user.name}'s role from ${m.role.toLowerCase()} to ${role.toLowerCase()}` });
+}
+
+export const memberRoleBody = z.object({ role: z.enum(['ADMIN', 'LEADER', 'MEMBER']) });
+
+adminRouter.patch('/members/:membershipId', adminOnly, requirePermission(PERMISSIONS.GROUPS_ASSIGN_ROLES), async (req, res) => {
+  const { role } = memberRoleBody.parse(req.body);
+  await setMemberRole(req, pctx(req).portfolio.id, idOf(req.params.membershipId), role);
   res.status(204).end();
 });
 

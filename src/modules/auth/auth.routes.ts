@@ -1,12 +1,16 @@
 import { Router, type Request } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import type { Prisma, Session, User } from '@prisma/client';
+import type { Prisma, Session } from '@prisma/client';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError, ErrorCode } from '../../common/errors/app-error.js';
 import { audit } from '../audit/audit.js';
-import { readPrefs } from '../notifications/notify.js';
+import { notify, readPrefs } from '../notifications/notify.js';
+import { sendMailInBackground } from '../mail/mailer.js';
+import { newSignupEmail, signupReceivedEmail } from '../mail/templates.js';
+import { PERMISSIONS, SYSTEM_ROLES } from '../rbac/permissions.js';
+import { accessOf, roleInclude, type UserWithRole } from '../rbac/rbac.js';
 import { auth, requireAuth } from './auth.middleware.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.js';
 import { adminSessionActive, createSession, destroySession, resolveSession } from './session.js';
@@ -24,7 +28,14 @@ const authLimiter = rateLimit({
 const email = z.string().trim().toLowerCase().email().max(255);
 const password = z.string().min(8, 'Password must be at least 8 characters').max(200);
 
-const registerSchema = z.object({ name: z.string().trim().min(1).max(120), email, password });
+/** Nepal mobile/landline or international: digits, spaces, dashes, an optional leading +. */
+const phone = z
+  .string()
+  .trim()
+  .min(7, 'Enter a valid phone number')
+  .max(30)
+  .regex(/^\+?[0-9][0-9 -]{5,28}$/, 'Enter a valid phone number');
+const registerSchema = z.object({ name: z.string().trim().min(1).max(120), email, phone, password });
 const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
 const profileSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -38,13 +49,23 @@ const profileSchema = z.object({
 });
 const passwordChangeSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: password });
 
-/** Platform admins listed in PLATFORM_ADMIN_EMAILS are promoted when they register or log in. */
-async function applyBootstrapRole(user: User): Promise<User> {
-  if (user.platformRole === 'PLATFORM_ADMIN' || !env.PLATFORM_ADMIN_EMAILS.includes(user.email)) return user;
-  return prisma.user.update({ where: { id: user.id }, data: { platformRole: 'PLATFORM_ADMIN' } });
+/**
+ * Emails listed in PLATFORM_ADMIN_EMAILS are approved and given the admin role
+ * when they register or log in, so a fresh install always has a way in.
+ */
+async function applyBootstrapRole(user: UserWithRole): Promise<UserWithRole> {
+  if (!env.PLATFORM_ADMIN_EMAILS.includes(user.email)) return user;
+  if (user.platformRole === 'PLATFORM_ADMIN' && user.role?.key === SYSTEM_ROLES.ADMIN && user.status === 'ACTIVE') return user;
+  const adminRole = await prisma.role.findUnique({ where: { key: SYSTEM_ROLES.ADMIN } });
+  return prisma.user.update({
+    where: { id: user.id },
+    data: { platformRole: 'PLATFORM_ADMIN', ...(adminRole ? { roleId: adminRole.id } : {}), ...(user.status === 'PENDING' ? { status: 'ACTIVE', approvedAt: new Date() } : {}) },
+    include: roleInclude,
+  });
 }
 
-export async function currentUserDto(user: User, session: Session) {
+export async function currentUserDto(user: UserWithRole, session: Session) {
+  const access = accessOf(user);
   const memberships = await prisma.membership.findMany({
     where: { userId: user.id, status: 'ACTIVE' },
     include: { portfolio: { select: { id: true, name: true, type: true, status: true } } },
@@ -55,7 +76,10 @@ export async function currentUserDto(user: User, session: Session) {
     email: user.email,
     name: user.name,
     phone: user.phone,
+    status: user.status,
     platformRole: user.platformRole,
+    role: access.role,
+    permissions: [...access.permissions].sort(),
     isPlatformAdmin: user.platformRole === 'PLATFORM_ADMIN',
     adminSessionActive: user.platformRole === 'PLATFORM_ADMIN' && adminSessionActive(session),
     adminUntil: session.adminUntil?.toISOString() ?? null,
@@ -79,25 +103,54 @@ async function respondWithMe(req: Request, res: import('express').Response, stat
   res.status(status).json({ data: await currentUserDto(ctx.user, ctx.session) });
 }
 
+/**
+ * Sign-up. The account starts PENDING: no session is created and the person
+ * can't log in until someone with users.approve approves it and assigns a role.
+ * The response says which happened so the site can show the right screen.
+ */
 authRouter.post('/register', authLimiter, async (req, res) => {
   const body = registerSchema.parse(req.body);
   if (await prisma.user.findUnique({ where: { email: body.email } })) {
     throw new AppError(409, ErrorCode.EMAIL_TAKEN, 'An account with this email already exists');
   }
-  let user = await prisma.user.create({ data: { name: body.name, email: body.email, passwordHash: await hashPassword(body.password) } });
+  let user = await prisma.user.create({
+    data: { name: body.name, email: body.email, phone: body.phone, status: 'PENDING', passwordHash: await hashPassword(body.password) },
+    include: roleInclude,
+  });
   user = await applyBootstrapRole(user);
-  req.auth = { user, session: await createSession(req, res, user.id) };
-  await audit(req, { action: 'user.register', entityType: 'user', entityId: user.id, summary: `${user.name} created an account` });
-  res.status(201).json({ data: await currentUserDto(user, req.auth.session) });
+  await audit(req, { action: 'user.register', entityType: 'user', entityId: user.id, summary: `${user.name} (${user.email}) signed up` });
+
+  if (user.status === 'ACTIVE') {
+    const session = await createSession(req, res, user.id);
+    res.status(201).json({ data: { pending: false, user: await currentUserDto(user, session) } });
+    return;
+  }
+  // Tell everyone who can approve sign-ups.
+  const approvers = await prisma.user.findMany({
+    where: { status: 'ACTIVE', role: { OR: [{ key: SYSTEM_ROLES.ADMIN }, { permissions: { some: { permission: { key: PERMISSIONS.USERS_APPROVE } } } }] } },
+    select: { id: true, email: true },
+  });
+  sendMailInBackground(signupReceivedEmail({ to: user.email, name: user.name }));
+  sendMailInBackground(newSignupEmail({ to: approvers.map((a) => a.email), name: user.name, email: user.email, phone: user.phone }));
+  await notify(
+    approvers.map((a) => a.id),
+    { type: 'GENERAL', title: 'New sign-up waiting for approval', body: `${user.name} (${user.email}) registered and needs a role. Review it in the admin portal under Users.` },
+  ).catch((err: unknown) => req.log.warn({ err }, 'could not notify approvers'));
+  res.status(201).json({ data: { pending: true, user: { id: user.id, name: user.name, email: user.email, phone: user.phone, status: user.status } } });
 });
 
 authRouter.post('/login', authLimiter, async (req, res) => {
   const body = loginSchema.parse(req.body);
-  const found = await prisma.user.findUnique({ where: { email: body.email } });
+  const found = await prisma.user.findUnique({ where: { email: body.email }, include: roleInclude });
   const ok = await verifyPassword(body.password, found?.passwordHash ?? DUMMY_HASH);
   if (!found || !ok) throw new AppError(401, ErrorCode.INVALID_CREDENTIALS, 'Email or password is incorrect');
-  if (found.status !== 'ACTIVE') throw new AppError(403, ErrorCode.ACCOUNT_SUSPENDED, 'This account is suspended');
-  const user = await applyBootstrapRole(await prisma.user.update({ where: { id: found.id }, data: { lastLoginAt: new Date() } }));
+  const checked = await applyBootstrapRole(found);
+  if (checked.status === 'PENDING') throw new AppError(403, ErrorCode.ACCOUNT_PENDING, 'Your account is waiting for an admin to approve it');
+  if (checked.status === 'REJECTED') {
+    throw new AppError(403, ErrorCode.ACCOUNT_REJECTED, `Your sign-up was not approved${checked.rejectionReason ? `: ${checked.rejectionReason}` : ''}`);
+  }
+  if (checked.status !== 'ACTIVE') throw new AppError(403, ErrorCode.ACCOUNT_SUSPENDED, 'This account is suspended');
+  const user = await prisma.user.update({ where: { id: checked.id }, data: { lastLoginAt: new Date() }, include: roleInclude });
   const session = await createSession(req, res, user.id);
   res.json({ data: await currentUserDto(user, session) });
 });

@@ -8,3 +8,4 @@ coverage/
 
 # Uploaded deposit screenshots and holding documents
 uploads/
+mail-outbox/

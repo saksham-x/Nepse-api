@@ -5,6 +5,8 @@ import { AppError, ErrorCode } from '../../common/errors/app-error.js';
 import { kathmanduDate } from '../../common/utils/time.js';
 import { audit } from '../audit/audit.js';
 import { auth, requireAuth } from '../auth/auth.middleware.js';
+import { PERMISSIONS } from '../rbac/permissions.js';
+import { requirePermission } from '../rbac/rbac.js';
 import { Dec } from './ledger.js';
 import { contributionTracker } from './portfolio.operations.js';
 import { capitalByMembership, currentState, groupTotals, memberNumbers } from './portfolio.service.js';
@@ -124,7 +126,8 @@ const createPortfolioSchema = z.object({
 });
 
 /** Anyone signed in can start a portfolio and becomes its admin. */
-meRouter.post('/portfolios', async (req, res) => {
+/** Creating a group needs groups.create (the manager and admin roles have it). The creator becomes its admin. */
+meRouter.post('/portfolios', requirePermission(PERMISSIONS.GROUPS_CREATE), async (req, res) => {
   const { user } = auth(req);
   const body = createPortfolioSchema.parse(req.body);
   const portfolio = await prisma.$transaction(async (db) => {

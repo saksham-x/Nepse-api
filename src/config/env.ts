@@ -78,6 +78,19 @@ const envSchema = z.object({
   /** Where deposit screenshots and holding documents are stored. */
   UPLOAD_DIR: z.string().default('uploads'),
   UPLOAD_MAX_MB: int(5, 1).pipe(z.number().max(50)),
+
+  /** Outgoing email. With SMTP_HOST empty, emails are logged and saved to MAIL_OUTBOX_DIR instead of sent. */
+  SMTP_HOST: z.string().trim().default(''),
+  SMTP_PORT: int(587, 1),
+  /** true for port 465 (TLS from the start); false uses STARTTLS on 587. */
+  SMTP_SECURE: bool,
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  MAIL_FROM: z.string().default('NEPSE Portfolio <no-reply@localhost>'),
+  MAIL_OUTBOX_DIR: z.string().default('mail-outbox'),
+  /** Public addresses used in email links. */
+  MEMBER_APP_URL: z.url().default('http://localhost:5173').transform((v) => v.replace(/\/+$/, '')),
+  ADMIN_APP_URL: z.url().default('http://localhost:5174').transform((v) => v.replace(/\/+$/, '')),
 });
 
 export type Env = z.infer<typeof envSchema>;

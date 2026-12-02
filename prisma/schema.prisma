@@ -140,7 +140,13 @@ model User {
   name              String       @db.VarChar(120)
   phone             String?      @db.VarChar(30)
   platformRole      PlatformRole @default(USER) @map("platform_role")
-  status            UserStatus   @default(ACTIVE)
+  /// New sign-ups start PENDING until an admin approves them (and assigns a role).
+  status            UserStatus   @default(PENDING)
+  /// Access role (admin, manager, user or a custom one). Null until approved.
+  roleId            Int?         @map("role_id")
+  approvedById      Int?         @map("approved_by_id")
+  approvedAt        DateTime?    @map("approved_at") @db.DateTime(3)
+  rejectionReason   String?      @map("rejection_reason") @db.VarChar(500)
   language          String       @default("en") @db.VarChar(5)
   theme             String       @default("system") @db.VarChar(10)
   /// { paymentDue, depositUpdates, trades, exits }: booleans, all default true.
@@ -149,11 +155,58 @@ model User {
   createdAt         DateTime     @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt         DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
+  role          Role?          @relation(fields: [roleId], references: [id], onDelete: SetNull)
   sessions      Session[]
   memberships   Membership[]
   notifications Notification[]
 
+  @@index([status])
   @@map("users")
+}
+
+/// An access role. System roles (admin, manager, user) can't be deleted; the
+/// admin role always has every permission.
+model Role {
+  id          Int      @id @default(autoincrement())
+  /// Stable identifier used in code, e.g. "admin". Lowercase, never changes.
+  key         String   @unique @db.VarChar(50)
+  name        String   @db.VarChar(80)
+  description String?  @db.VarChar(255)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+/// Something a role may be allowed to do, e.g. "users.approve".
+model Permission {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique @db.VarChar(80)
+  /// Heading the permission is listed under in the admin portal, e.g. "Users".
+  group       String   @db.VarChar(60)
+  description String?  @db.VarChar(255)
+  /// Built-in permissions are checked by the API and can't be deleted.
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
 }
 
 /// Login session. Only the SHA-256 of the cookie token is stored.
@@ -503,8 +556,10 @@ enum PlatformRole {
 }
 
 enum UserStatus {
+  PENDING
   ACTIVE
   SUSPENDED
+  REJECTED
 }
 
 enum PortfolioType {
