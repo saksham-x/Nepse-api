@@ -66,6 +66,7 @@ beforeEach(() => {
   state.refresh.mockReset();
   state.dbDown = false;
   env.QUOTE_ON_DEMAND_REFRESH = false;
+  env.HISTORY_ON_DEMAND = false;
 });
 
 const expectError = (res: request.Response, status: number, code: string) => {

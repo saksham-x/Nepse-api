@@ -1,7 +1,7 @@
 import { round } from '../../common/utils/serialize.js';
 import { kathmanduDate } from '../../common/utils/time.js';
 import { requireInstrument } from '../instruments/instruments.service.js';
-import { getCandlePage, getFullSeries, resolveRange, seriesMeta } from '../market-data/market-data.service.js';
+import { ensureHistory, getCandlePage, getFullSeries, resolveRange, seriesMeta } from '../market-data/market-data.service.js';
 import { ema } from './calculations/ema.js';
 import { macd } from './calculations/macd.js';
 import { rsi } from './calculations/rsi.js';
@@ -47,6 +47,7 @@ export function computeIndicator(closes: readonly number[], q: IndicatorQuery) {
  */
 export async function getIndicator(symbol: string, q: IndicatorQuery) {
   const instrument = await requireInstrument(symbol);
+  await ensureHistory(instrument);
   const range = resolveRange(q, kathmanduDate());
   const page = await getCandlePage(instrument, range);
   const meta = await seriesMeta(instrument, q.interval, page);

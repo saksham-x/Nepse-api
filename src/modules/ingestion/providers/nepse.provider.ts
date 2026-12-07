@@ -41,6 +41,7 @@ export const NEPSE_SOURCE = 'nepalstock.com.np';
  *   GET  /api/authenticate/prove           -> accessToken + salts
  *   GET  /api/nots/nepse-data/market-open  -> market status + payload id seed
  *   POST /api/nots/security/{securityId}   -> security detail + daily trade snapshot
+ *   POST /api/nots/market/graphdata/{id}   -> last year of daily candles for one security
  *   GET  /api/nots/nepse-index             -> summary of every index
  *   POST /api/nots/graph/index/{indexId}   -> intraday index points (best effort)
  *
@@ -72,6 +73,17 @@ export class NepseProvider {
   getSecurityDetail(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     return this.withSession((session) =>
       this.request(`/api/nots/security/${securityId}`, {
+        method: 'POST',
+        headers: { Authorization: session.authorization, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: session.payloadId }),
+      }),
+    );
+  }
+
+  /** Raw daily history (about a year of sessions, oldest first). Mapping happens in nepse.mapper.ts. */
+  getSecurityHistory(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
+    return this.withSession((session) =>
+      this.request(`/api/nots/market/graphdata/${securityId}`, {
         method: 'POST',
         headers: { Authorization: session.authorization, 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: session.payloadId }),

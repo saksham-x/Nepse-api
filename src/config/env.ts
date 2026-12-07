@@ -57,10 +57,12 @@ const envSchema = z.object({
   SYNC_CRON_TZ: z.string().default('Asia/Kathmandu'),
   /** Run one sync as soon as the API starts (only when SYNC_CRON is set). */
   SYNC_ON_STARTUP: bool,
-  INGESTION_LOCK_TTL_SECONDS: int(1800, 60),
+  /** How long a sync's lock outlives a process that died mid-run. Renewed every TTL/3 while the run is alive. */
+  INGESTION_LOCK_TTL_SECONDS: int(120, 30),
 
   QUOTE_MAX_AGE_SECONDS: int(300, 1),
   QUOTE_ON_DEMAND_REFRESH: bool,
+  HISTORY_ON_DEMAND: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
 
   LIVE_FEED_ENABLED: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
   LIVE_POLL_OPEN_SECONDS: int(10, 5),

@@ -9,7 +9,7 @@ import { parseCsv, parseCsvDate, parseCsvNumber, resolveColumns } from './csv.js
 import * as repo from './ingestion.repository.js';
 import { checkCandle, diffCandles } from './ingestion.rules.js';
 import type { InstrumentPatch, NormalizedCandle, NormalizedQuote, SkippedRecord } from './ingestion.types.js';
-import { mapSecurityDetail } from './providers/nepse.mapper.js';
+import { mapSecurityDetail, mapSecurityHistory } from './providers/nepse.mapper.js';
 import { getNepseProvider } from './providers/nepse.provider.js';
 import { ProviderError } from './providers/provider-error.js';
 import type { MarketStatus } from './providers/nepse.types.js';
@@ -28,7 +28,32 @@ export class IngestionLockedError extends Error {
 export interface MarketDataProvider {
   getMarketStatus(): Promise<MarketStatus>;
   getSecurityDetail(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }>;
+  getSecurityHistory?(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }>;
 }
+
+export interface HistoryImportResult {
+  symbol: string;
+  /** fresh: imported recently, nothing fetched. imported: fetched now. */
+  status: 'fresh' | 'imported';
+  sessions: number;
+  inserted: number;
+  updated: number;
+  oldest: string | null;
+  newest: string | null;
+  importedAt: string;
+}
+
+export interface HistoryOptions {
+  symbols?: readonly string[];
+  signal?: AbortSignal;
+}
+
+/** History only changes when a session closes, so one import per symbol lasts a while. */
+const HISTORY_FRESH_MS = 3 * 60 * 60_000;
+/** After a failed import, wait this long before asking NEPSE again. */
+const HISTORY_RETRY_MS = 2 * 60_000;
+/** A forced import (the refresh button) within this window reuses the last one. */
+const HISTORY_FORCE_MIN_MS = 60_000;
 
 export interface IngestionDeps {
   provider: MarketDataProvider;
@@ -126,12 +151,23 @@ export function createIngestionService(deps: IngestionDeps) {
     });
   }
 
+  /**
+   * Holds the lock for the whole run. It is renewed on a timer as well as after
+   * every batch, so the TTL can stay short: if the process is killed mid-run
+   * (a dev restart, Windows stopping the process), the lock frees itself within
+   * one TTL instead of blocking every scheduled sync until a long TTL runs out.
+   */
   async function withLock<T>(fn: (owner: string) => Promise<T>): Promise<T> {
     const owner = randomUUID();
     if (!(await repo.acquireLock(LOCK_NAME, owner, deps.config.lockTtlMs))) throw new IngestionLockedError();
+    const renew = setInterval(() => {
+      repo.extendLock(LOCK_NAME, owner, deps.config.lockTtlMs).catch((err: unknown) => log.warn({ err }, 'could not renew the ingestion lock'));
+    }, Math.max(5_000, Math.floor(deps.config.lockTtlMs / 3)));
+    renew.unref?.();
     try {
       return await fn(owner);
     } finally {
+      clearInterval(renew);
       await repo.releaseLock(LOCK_NAME, owner).catch((err) => log.error({ err }, 'failed to release ingestion lock'));
     }
   }
@@ -401,7 +437,127 @@ export function createIngestionService(deps: IngestionDeps) {
     return task;
   }
 
-  return { runSync, runBackfill, refreshInstrument };
+  const historyState = new Map<string, { at: number; result: HistoryImportResult | null }>();
+  const inFlightHistory = new Map<string, Promise<HistoryImportResult>>();
+
+  /** Fetches one instrument's history, writes new or corrected candles and remembers when. */
+  async function storeHistory(inst: repo.InstrumentRef) {
+    try {
+      if (!deps.provider.getSecurityHistory) throw new ProviderError('invalid_response', 'this provider has no history endpoint');
+      const { data, marketStatus } = await deps.provider.getSecurityHistory(inst.nepseSecurityId);
+      const mapped = mapSecurityHistory(data, { instrumentId: inst.id, symbol: inst.symbol, marketStatus, today: kathmanduDate(deps.now()) });
+      const stored = await repo.getStoredCandles(mapped.candles);
+      const diff = diffCandles(stored.get(inst.id) ?? new Map(), mapped.candles, { overwrite: true, symbol: inst.symbol });
+      if (diff.toWrite.length > 0) await repo.writeBatch({ candles: diff.toWrite, quotes: [], patches: [] });
+      const result: HistoryImportResult = {
+        symbol: inst.symbol,
+        status: 'imported',
+        sessions: mapped.candles.length,
+        inserted: diff.inserted,
+        updated: diff.updated,
+        oldest: mapped.candles[0]?.tradeDate ?? null,
+        newest: mapped.candles[mapped.candles.length - 1]?.tradeDate ?? null,
+        importedAt: deps.now().toISOString(),
+      };
+      historyState.set(inst.symbol, { at: deps.now().getTime(), result });
+      return { result, diff, skipped: mapped.skipped.filter((s) => s.reason !== 'NO_TRADES') };
+    } catch (err) {
+      historyState.set(inst.symbol, { at: deps.now().getTime(), result: null });
+      throw err;
+    }
+  }
+
+  /**
+   * Imports the last year of daily candles for one instrument from NEPSE. Final
+   * NEPSE values replace differing stored candles (including provisional ones);
+   * identical candles are left alone. Concurrent calls share one request, and a
+   * recent import is reused unless `force` is set. Throws ProviderError on failure.
+   */
+  function importHistory(inst: repo.InstrumentRef, options: { force?: boolean } = {}): Promise<HistoryImportResult> {
+    const existing = inFlightHistory.get(inst.symbol);
+    if (existing) return existing;
+    const last = historyState.get(inst.symbol);
+    const age = last ? deps.now().getTime() - last.at : Infinity;
+    if (last?.result && age < (options.force ? HISTORY_FORCE_MIN_MS : HISTORY_FRESH_MS)) {
+      return Promise.resolve({ ...last.result, status: 'fresh' });
+    }
+    if (last && !last.result && age < HISTORY_RETRY_MS && !options.force) {
+      return Promise.reject(new ProviderError('network', `history import for ${inst.symbol} failed recently; retrying later`));
+    }
+
+    const task = (async () => {
+      const { result } = await storeHistory(inst);
+      if (result.inserted || result.updated) log.info({ symbol: inst.symbol, inserted: result.inserted, updated: result.updated }, 'history imported');
+      return result;
+    })().finally(() => inFlightHistory.delete(inst.symbol));
+
+    inFlightHistory.set(inst.symbol, task);
+    return task;
+  }
+
+  /** Imports NEPSE history for many instruments (default: all active), recorded as a BACKFILL run. */
+  async function runHistoryImport(options: HistoryOptions = {}): Promise<IngestionSummary> {
+    const startedAt = Date.now();
+    return withLock(async (owner) => {
+      const instruments = await repo.listActiveInstruments(options.symbols ?? []);
+      const counts = emptyCounts(instruments.length);
+      const skipped: SkippedRecord[] = [];
+      const failures: Failure[] = [];
+      const notes: string[] = [];
+      const run = await repo.createRun('BACKFILL', { source: 'nepse-history', symbols: options.symbols?.length ? [...options.symbols] : 'ALL' }, instruments.length);
+      const runLog = log.child({ runId: run.id, type: 'HISTORY' });
+      const abandoned = await repo.abandonOrphanedRuns(run.id);
+      if (abandoned > 0) notes.push(`marked ${abandoned} interrupted run(s) as ABANDONED`);
+      let consecutiveFailures = 0;
+      let abortReason: string | null = null;
+      let done = 0;
+
+      const finish = async (status: IngestionRunStatus, errorMessage?: string): Promise<IngestionSummary> => {
+        await repo.finishRun(run.id, status, counts, { skipped, failures, notes } as unknown as Prisma.InputJsonValue, errorMessage);
+        runLog.info({ status, counts, failures: failures.length }, 'history import finished');
+        return { runId: run.id, type: 'BACKFILL' as const, status, counts, skipped, failures, notes, durationMs: Date.now() - startedAt };
+      };
+
+      try {
+        await forEachLimit(
+          instruments,
+          deps.config.concurrency,
+          async (inst) => {
+            try {
+              const { diff, skipped: bad } = await storeHistory(inst);
+              consecutiveFailures = 0;
+              counts.processed++;
+              counts.inserted += diff.inserted;
+              counts.updated += diff.updated;
+              counts.unchanged += diff.unchanged;
+              counts.skipped += bad.length;
+              bad.forEach((s) => capped(skipped, s));
+            } catch (err) {
+              if (!(err instanceof ProviderError)) throw err;
+              counts.failed++;
+              consecutiveFailures++;
+              capped(failures, { symbol: inst.symbol, kind: err.kind, message: err.message });
+              if (consecutiveFailures >= deps.config.maxConsecutiveFailures) {
+                abortReason ??= `aborted after ${consecutiveFailures} consecutive provider failures (last: ${err.message})`;
+              }
+            }
+            if (++done % deps.config.batchSize === 0) await keepAlive(owner, run.id, counts);
+          },
+          () => abortReason !== null || !!options.signal?.aborted,
+        );
+        if (options.signal?.aborted) abortReason ??= 'stopped by shutdown signal';
+        const anySuccess = counts.processed > 0 || instruments.length === 0;
+        if (abortReason) return await finish(anySuccess ? 'PARTIAL' : 'FAILED', abortReason);
+        if (counts.failed > 0) return await finish(anySuccess ? 'PARTIAL' : 'FAILED', `${counts.failed} instrument(s) failed`);
+        return await finish('SUCCEEDED');
+      } catch (err) {
+        await finish('FAILED', (err as Error).message).catch(() => undefined);
+        throw err;
+      }
+    });
+  }
+
+  return { runSync, runBackfill, refreshInstrument, importHistory, runHistoryImport };
 }
 
 export type IngestionService = ReturnType<typeof createIngestionService>;

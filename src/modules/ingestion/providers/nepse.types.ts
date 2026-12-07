@@ -72,6 +72,21 @@ export const securityDetailResponseSchema = z.looseObject({
 export type SecurityDetailResponse = z.infer<typeof securityDetailResponseSchema>;
 
 /**
+ * POST /api/nots/market/graphdata/{id} (same body id as the security endpoint):
+ * the last year of daily sessions, oldest first. Has no trade counts.
+ */
+export const securityHistoryEntrySchema = z.looseObject({
+  businessDate: optStr,
+  openPrice: optNum,
+  highPrice: optNum,
+  lowPrice: optNum,
+  closePrice: optNum,
+  lastTradedPrice: optNum,
+  previousDayClosePrice: optNum,
+  totalTradedQuantity: optNum,
+});
+
+/**
  * GET /api/nots/nepse-index: one entry per index (NEPSE, Sensitive, Float, ...).
  * Field names follow commonly observed payloads; like the security endpoint they
  * could not be checked against a live response.

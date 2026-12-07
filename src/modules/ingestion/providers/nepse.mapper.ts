@@ -2,7 +2,7 @@ import { isValidTradeDate, parseKathmanduDateTime } from '../../../common/utils/
 import { round } from '../../../common/utils/serialize.js';
 import { checkCandle } from '../ingestion.rules.js';
 import type { InstrumentPatch, NormalizedCandle, NormalizedQuote, SkippedRecord } from '../ingestion.types.js';
-import { securityDetailResponseSchema, type MarketStatus } from './nepse.types.js';
+import { securityDetailResponseSchema, securityHistoryEntrySchema, type MarketStatus } from './nepse.types.js';
 
 export interface MapContext {
   instrumentId: number;
@@ -127,4 +127,70 @@ export function mapSecurityDetail(raw: unknown, ctx: MapContext): MappedSecurity
   }
 
   return { candle, quote, patch, skipped };
+}
+
+export interface MappedHistory {
+  candles: NormalizedCandle[];
+  skipped: SkippedRecord[];
+}
+
+/**
+ * Normalizes one POST /api/nots/market/graphdata/{id} response: final daily
+ * candles for past sessions. The current session is left out while the market
+ * is open; the security endpoint keeps that one up to date as it forms.
+ * Never throws on bad data.
+ */
+export function mapSecurityHistory(raw: unknown, ctx: Omit<MapContext, 'fetchedAt'>): MappedHistory {
+  const skipped: SkippedRecord[] = [];
+  if (!Array.isArray(raw)) {
+    return { candles: [], skipped: [{ symbol: ctx.symbol, reason: 'INVALID_RECORD', message: 'history response is not an array' }] };
+  }
+  const sessionDate = ctx.marketStatus.asOfDate ?? ctx.today;
+  const byDate = new Map<string, NormalizedCandle>();
+
+  for (const item of raw) {
+    const parsed = securityHistoryEntrySchema.safeParse(item);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      skipped.push({ symbol: ctx.symbol, reason: 'INVALID_RECORD', message: `unexpected history entry at '${first?.path.join('.')}': ${first?.message}` });
+      continue;
+    }
+    const e = parsed.data;
+    const tradeDate = e.businessDate?.slice(0, 10) ?? '';
+    if (!isValidTradeDate(tradeDate)) {
+      skipped.push({ symbol: ctx.symbol, reason: 'INVALID_DATE', message: `invalid businessDate '${e.businessDate}'` });
+      continue;
+    }
+    if (ctx.marketStatus.isOpen && tradeDate >= sessionDate) continue;
+    if (!positive(e.openPrice) && !positive(e.totalTradedQuantity)) {
+      skipped.push({ symbol: ctx.symbol, tradeDate, reason: 'NO_TRADES', message: 'no trades recorded for this session' });
+      continue;
+    }
+    // For a closed session the last traded price is the close; NEPSE sometimes leaves closePrice empty.
+    const check = checkCandle(
+      { tradeDate, open: e.openPrice, high: e.highPrice, low: e.lowPrice, close: positive(e.closePrice) ?? e.lastTradedPrice, volume: e.totalTradedQuantity },
+      ctx.today,
+    );
+    if (!check.ok) {
+      skipped.push({ symbol: ctx.symbol, tradeDate, reason: check.reason, message: check.message });
+      continue;
+    }
+    if (byDate.has(tradeDate)) {
+      skipped.push({ symbol: ctx.symbol, tradeDate, reason: 'DUPLICATE_IN_INPUT', message: 'an earlier entry has the same date' });
+      continue;
+    }
+    byDate.set(tradeDate, {
+      instrumentId: ctx.instrumentId,
+      tradeDate,
+      open: check.open,
+      high: check.high,
+      low: check.low,
+      close: check.close,
+      volume: check.volume,
+      trades: null,
+      isProvisional: false,
+      source: 'NEPSE',
+    });
+  }
+  return { candles: [...byDate.values()].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate)), skipped };
 }

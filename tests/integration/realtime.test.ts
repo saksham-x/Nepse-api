@@ -75,6 +75,7 @@ const emit = <T = any>(event: string, payload?: unknown) => client.timeout(2000)
 
 beforeAll(async () => {
   env.LIVE_FEED_ENABLED = false; // ticks are driven by the test
+  env.HISTORY_ON_DEMAND = false;
   server = createServer();
   realtime = attachRealtime(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -23,6 +23,7 @@
     "mail:test": "tsx src/jobs/mail-test.ts",
     "sync": "tsx src/jobs/sync-market-data.ts",
     "backfill": "tsx src/jobs/backfill-candles.ts",
+    "history": "tsx src/jobs/import-history.ts",
     "postinstall": "prisma generate",
     "make-platform-admin": "tsx src/jobs/make-platform-admin.ts"
   },

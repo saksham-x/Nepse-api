@@ -96,15 +96,58 @@ export async function seriesMeta(instrument: Instrument, interval: Interval, pag
   };
 }
 
+/** How long a chart request waits for a NEPSE history import before answering with what is stored. */
+const HISTORY_WAIT_MS = 8_000;
+
+export type HistoryStatus =
+  | { state: 'off' }
+  | { state: 'fresh' | 'imported'; importedAt: string; oldest: string | null; newest: string | null; inserted: number; updated: number }
+  | { state: 'pending' }
+  | { state: 'failed'; errorCode: string };
+
+/**
+ * Makes sure the instrument has NEPSE's last year of daily candles stored
+ * (POST /api/nots/market/graphdata/{id}). Imports at most every few hours per
+ * symbol; never throws. If NEPSE is slow, the import keeps running in the
+ * background and the caller answers with stored data now.
+ */
+export async function ensureHistory(instrument: Instrument, options: { force?: boolean } = {}): Promise<HistoryStatus> {
+  if (!env.HISTORY_ON_DEMAND && !options.force) return { state: 'off' };
+  const task = getIngestionService().importHistory(instrument, options);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), HISTORY_WAIT_MS);
+    timer.unref?.();
+  });
+  try {
+    const r = await Promise.race([task, timeout]);
+    if (r === 'timeout') {
+      task.catch(() => undefined);
+      return { state: 'pending' };
+    }
+    return { state: r.status, importedAt: r.importedAt, oldest: r.oldest, newest: r.newest, inserted: r.inserted, updated: r.updated };
+  } catch (err) {
+    if (!(err instanceof ProviderError)) {
+      logger.error({ err, symbol: instrument.symbol }, 'history import crashed');
+      return { state: 'failed', errorCode: 'INTERNAL' };
+    }
+    logger.warn({ symbol: instrument.symbol, kind: err.kind, message: err.message }, 'history import failed');
+    return { state: 'failed', errorCode: toAppError(err).code };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function getCandles(symbol: string, query: CandleRangeQuery & { format: 'ohlcv' | 'line' }) {
   const instrument = await requireInstrument(symbol);
+  const history = await ensureHistory(instrument);
   const page = await getCandlePage(instrument, resolveRange(query, kathmanduDate()));
   const meta = await seriesMeta(instrument, query.interval, page);
   const data =
     query.format === 'line'
       ? page.candles.map((c) => ({ time: c.time, value: c.close }))
       : page.candles;
-  return { data, meta: { ...meta, format: query.format } };
+  return { data, meta: { ...meta, format: query.format, history } };
 }
 
 function toQuoteDto(symbol: string, q: Quote) {
@@ -140,14 +183,26 @@ export async function getLiveSnapshot(instrument: Instrument): Promise<{ symbol:
 
 const ageSeconds = (q: Quote, now: Date) => Math.max(0, Math.round((now.getTime() - q.fetchedAt.getTime()) / 1000));
 
-export async function getQuote(symbol: string) {
+/** A forced refresh within this many seconds of the last fetch reuses it, so a refresh button can't hammer NEPSE. */
+const FORCE_REFRESH_MIN_AGE_SECONDS = 10;
+
+/**
+ * The stored quote. With `force` (the site's refresh button) it is fetched from
+ * NEPSE first, unless it is only seconds old; otherwise only when stale and
+ * QUOTE_ON_DEMAND_REFRESH is on.
+ */
+export async function getQuote(symbol: string, options: { force?: boolean } = {}) {
   const instrument = await requireInstrument(symbol);
   let quote = await repo.findQuote(instrument.id);
   let refresh: { attempted: boolean; succeeded?: boolean; errorCode?: string } = { attempted: false };
 
-  const isStale = !quote || ageSeconds(quote, new Date()) > env.QUOTE_MAX_AGE_SECONDS;
-  if (isStale && env.QUOTE_ON_DEMAND_REFRESH) {
+  const age = quote ? ageSeconds(quote, new Date()) : Infinity;
+  const isStale = age > env.QUOTE_MAX_AGE_SECONDS;
+  const wanted = options.force ? age >= FORCE_REFRESH_MIN_AGE_SECONDS : isStale && env.QUOTE_ON_DEMAND_REFRESH;
+  if (wanted) {
     try {
+      // The refresh button also re-imports daily history, so a missed session fills in.
+      if (options.force) void ensureHistory(instrument, { force: true });
       await getIngestionService().refreshInstrument(instrument);
       quote = await repo.findQuote(instrument.id);
       refresh = { attempted: true, succeeded: true };
@@ -165,17 +220,16 @@ export async function getQuote(symbol: string) {
     throw AppError.notFound(ErrorCode.QUOTE_NOT_AVAILABLE, `No quote has been stored for '${symbol}' yet`, { symbol });
   }
 
-  const now = new Date();
-  const age = ageSeconds(quote, now);
+  const nowAge = ageSeconds(quote, new Date());
   return {
     data: toQuoteDto(instrument.symbol, quote),
     meta: {
       source: NEPSE_SOURCE,
       freshness: {
         fetchedAt: quote.fetchedAt.toISOString(),
-        ageSeconds: age,
+        ageSeconds: nowAge,
         maxAgeSeconds: env.QUOTE_MAX_AGE_SECONDS,
-        isStale: age > env.QUOTE_MAX_AGE_SECONDS,
+        isStale: nowAge > env.QUOTE_MAX_AGE_SECONDS,
         marketOpenAtFetch: quote.marketOpen,
       },
       refresh,
