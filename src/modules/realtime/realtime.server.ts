@@ -30,7 +30,6 @@ const symbolsSchema = z.object({ symbols: z.array(symbolSchema).min(1).max(env.L
 const unsubscribeSchema = z.object({ symbols: z.array(symbolSchema).optional() }).default({});
 const symbolPayload = z.looseObject({ symbol: symbolSchema });
 
-/** Splits `{ symbol, ...query }` into the symbol and the remaining query fields. */
 function splitSymbol(payload: unknown): { symbol: string; query: Record<string, unknown> } {
   const { symbol, ...query } = symbolPayload.parse(payload);
   return { symbol, query };
@@ -43,14 +42,6 @@ export interface Realtime {
   close(): Promise<void>;
 }
 
-/**
- * Socket.IO endpoint on the API's HTTP server (path `/socket.io`).
- *
- * - Live: `subscribe` / `unsubscribe` to symbols; the server pushes `snapshot`
- *   (quote + newest daily candle) when they change, and `market` on status changes.
- * - Historical: `candles:get`, `quote:get` and `indicators:get` take the same
- *   parameters as the REST endpoints and answer through the acknowledgement.
- */
 export function attachRealtime(httpServer: HttpServer): Realtime {
   const log = rootLogger.child({ module: 'realtime' });
   const io: IO = new Server(httpServer, {
@@ -58,7 +49,6 @@ export function attachRealtime(httpServer: HttpServer): Realtime {
     maxHttpBufferSize: 64 * 1024,
   });
 
-  /** Instruments with at least one subscriber, by symbol. */
   const tracked = new Map<string, Instrument>();
   io.of('/').adapter.on('delete-room', (name: string) => {
     if (name.startsWith(ROOM_PREFIX)) tracked.delete(name.slice(ROOM_PREFIX.length));
@@ -142,7 +132,6 @@ export function attachRealtime(httpServer: HttpServer): Realtime {
     await socket.join(INDEX_ROOM);
     const state = indexFeed.state();
     const age = state.snapshot ? Date.now() - Date.parse(state.snapshot.asOf) : Infinity;
-    // A first or stale subscription polls right away; the result arrives as an `index` event.
     if (env.LIVE_FEED_ENABLED && age >= env.LIVE_POLL_OPEN_SECONDS * 1000) {
       indexFeed.refresh().catch((err) => log.error({ err }, 'index refresh failed'));
     }
@@ -154,7 +143,6 @@ export function attachRealtime(httpServer: HttpServer): Realtime {
     const socketLog = log.child({ socketId: socket.id });
     socketLog.debug({ address: socket.handshake.address }, 'socket connected');
 
-    // Fixed-window limit per connection, same budget as the REST API per client.
     let windowStart = Date.now();
     let used = 0;
     const allow = () => {
@@ -167,7 +155,6 @@ export function attachRealtime(httpServer: HttpServer): Realtime {
     };
 
     const handle = (event: keyof ClientToServerEvents, fn: (payload: unknown) => Promise<{ data: unknown; meta?: unknown }>) => {
-      // Socket.IO puts the ack callback last: `emit(event, cb)` without a payload makes it the first argument.
       socket.on(event, async (...args: unknown[]) => {
         const ack = args[args.length - 1];
         if (typeof ack !== 'function') return;

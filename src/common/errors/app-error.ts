@@ -29,7 +29,6 @@ export const ErrorCode = {
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
-/** An error whose status, code and message are safe to return to API clients. */
 export class AppError extends Error {
   constructor(
     readonly status: number,

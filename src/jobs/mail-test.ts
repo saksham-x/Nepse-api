@@ -1,10 +1,3 @@
-/**
- * Sends one test email, to check the SMTP settings in .env.
- *
- *   npm run mail:test -- --to you@example.com
- *
- * Without SMTP_HOST the email is saved to MAIL_OUTBOX_DIR instead, and the file path is printed.
- */
 import { parseArgs } from 'node:util';
 import { logger } from '../config/logger.js';
 import { mailMode, sendMail, verifyMail } from '../modules/mail/mailer.js';

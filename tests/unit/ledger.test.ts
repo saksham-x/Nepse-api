@@ -32,7 +32,6 @@ describe('replay', () => {
     ]);
     const p = r.positions.get(1)!;
     expect(p.quantity.toNumber()).toBe(6);
-    // Cost 5050 for 10 → 505 each; 4 sold → 2020 of cost removed.
     expect(p.cost.toNumber()).toBe(3030);
     expect(r.realized.toNumber()).toBe(2400 - 20 - 2020);
     expect(r.cash.toNumber()).toBe(10_000 - 5050 + 2380);
@@ -107,9 +106,7 @@ describe('contribution calendar', () => {
   });
 
   it('charges the late fee only when the amount was not submitted by the cutoff', () => {
-    // Paid on time: never late, even after the cutoff.
     expect(contributionCell({ ...base, period: '2026-03', today: '2026-05-01', paid: d(1000), submittedOnTime: d(1000) }).status).toBe('PAID');
-    // Paid the base amount after the cutoff: the fee is still owed.
     const short = contributionCell({ ...base, period: '2026-03', today: '2026-05-01', paid: d(1000) });
     expect(short.status).toBe('LATE');
     expect(short.outstanding).toBe(100);

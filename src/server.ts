@@ -19,9 +19,6 @@ const server: Server = createApp().listen(env.PORT, env.HOST, () => {
 });
 const realtime = attachRealtime(server);
 
-// ---------------------------------------------------------------------------
-// Optional in-process scheduler (single-instance deployments only; see README).
-// ---------------------------------------------------------------------------
 const shutdownController = new AbortController();
 let schedulerTimer: NodeJS.Timeout | undefined;
 let runningSync: Promise<unknown> | undefined;
@@ -42,7 +39,6 @@ function scheduleNextSync(): void {
   }, env.SYNC_INTERVAL_MINUTES * 60_000);
 }
 
-// Cron scheduler (SYNC_CRON) takes precedence over the fixed interval.
 let cronScheduler: SyncScheduler | undefined;
 if (env.SYNC_CRON.length > 0) {
   validateCronExpressions(env.SYNC_CRON, env.SYNC_CRON_TZ);
@@ -61,9 +57,6 @@ if (env.SYNC_CRON.length > 0) {
   scheduleNextSync();
 }
 
-// ---------------------------------------------------------------------------
-// Graceful shutdown
-// ---------------------------------------------------------------------------
 let shuttingDown = false;
 
 async function shutdown(signal: string): Promise<void> {
@@ -84,7 +77,6 @@ async function shutdown(signal: string): Promise<void> {
   const closed = new Promise<void>((resolve) => server.close(() => resolve()));
   server.closeIdleConnections();
   await closed;
-  // Let an in-progress sync stop at its next item and record its final status.
   await runningSync;
   await cronStopped;
   await prisma.$disconnect();

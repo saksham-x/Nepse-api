@@ -3,14 +3,12 @@ import type { PlatformRole, Prisma, PrismaClient } from '@prisma/client';
 import { AppError, ErrorCode } from '../../common/errors/app-error.js';
 import { PERMISSION_CATALOG, SYSTEM_ROLE_DEFAULTS, SYSTEM_ROLES, type PermissionKey } from './permissions.js';
 
-/** What `include` to use on a user so `accessOf` can read their role and permissions. */
 export const roleInclude = { role: { include: { permissions: { include: { permission: { select: { key: true } } } } } } } as const;
 
 export type UserWithRole = Prisma.UserGetPayload<{ include: typeof roleInclude }>;
 
 export interface Access {
   role: { id: number; key: string; name: string } | null;
-  /** Granted permission keys. For the admin role this is every built-in permission plus its grants. */
   permissions: Set<string>;
   isAdmin: boolean;
 }
@@ -23,7 +21,6 @@ export function accessOf(user: UserWithRole): Access {
   return { role: role ? { id: role.id, key: role.key, name: role.name } : null, permissions, isAdmin };
 }
 
-/** The admin role keeps platformRole in step, so the existing platform-admin area keeps working. */
 export const platformRoleFor = (roleKey: string | null | undefined): PlatformRole => (roleKey === SYSTEM_ROLES.ADMIN ? 'PLATFORM_ADMIN' : 'USER');
 
 export function can(req: Request, permission: PermissionKey | string): boolean {
@@ -32,7 +29,6 @@ export function can(req: Request, permission: PermissionKey | string): boolean {
   return access.isAdmin || access.permissions.has(permission);
 }
 
-/** Route guard: the caller needs every listed permission (admins pass automatically). */
 export function requirePermission(...permissions: (PermissionKey | string)[]): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction) => {
     const missing = permissions.find((p) => !can(req, p));
@@ -41,12 +37,6 @@ export function requirePermission(...permissions: (PermissionKey | string)[]): R
   };
 }
 
-/**
- * Idempotently writes the built-in permissions and the three system roles.
- * A system role's permissions are set only when the role is first created, so
- * an admin's later edits survive re-running the seeder. The admin role is the
- * exception: it is always topped up to every permission.
- */
 export async function syncRbac(db: PrismaClient | Prisma.TransactionClient): Promise<void> {
   for (const p of PERMISSION_CATALOG) {
     await db.permission.upsert({

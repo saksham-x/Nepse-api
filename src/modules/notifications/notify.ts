@@ -36,7 +36,6 @@ export interface NotificationInput {
   link?: string;
 }
 
-/** Creates in-app notifications, skipping users who turned that kind off. */
 export async function notify(userIds: number[], n: NotificationInput, db: Prisma.TransactionClient = prisma): Promise<void> {
   if (userIds.length === 0) return;
   const pref = PREF_FOR[n.type];
@@ -58,7 +57,6 @@ export async function notify(userIds: number[], n: NotificationInput, db: Prisma
   });
 }
 
-/** User ids of a portfolio's active members. */
 export async function activeMemberIds(portfolioId: number, db: Prisma.TransactionClient = prisma): Promise<number[]> {
   const rows = await db.membership.findMany({ where: { portfolioId, status: 'ACTIVE' }, select: { userId: true } });
   return rows.map((r) => r.userId);

@@ -4,13 +4,6 @@ import { INTERVALS } from './market-data.types.js';
 
 export const tradeDateSchema = z.string().refine(isValidTradeDate, 'must be a valid date in YYYY-MM-DD format');
 
-/**
- * Range parameters shared by candles and indicators.
- * - `from` and `to` are inclusive trading dates.
- * - `before` is an exclusive upper bound; use the `nextBefore` value from the
- *   previous response to page backwards without gaps or duplicates.
- * - The page holds the newest `limit` candles in the range, ascending.
- */
 export const candleRangeShape = {
   interval: z.enum(INTERVALS).default('1d'),
   from: tradeDateSchema.optional(),

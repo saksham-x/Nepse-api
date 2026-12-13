@@ -2,7 +2,6 @@ import { logger } from '../config/logger.js';
 import { prisma } from '../config/prisma.js';
 import { IngestionLockedError, type IngestionSummary } from '../modules/ingestion/ingestion.service.js';
 
-/** Exit codes: 0 succeeded, 1 failed, 2 partially succeeded, 3 another run holds the lock. */
 export async function runJob(name: string, job: (signal: AbortSignal) => Promise<IngestionSummary | void>): Promise<void> {
   const controller = new AbortController();
   const onSignal = () => {

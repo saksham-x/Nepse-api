@@ -24,7 +24,6 @@ export class IngestionLockedError extends Error {
   }
 }
 
-/** The subset of NepseProvider the service needs; lets tests pass a fake. */
 export interface MarketDataProvider {
   getMarketStatus(): Promise<MarketStatus>;
   getSecurityDetail(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }>;
@@ -47,7 +46,6 @@ export interface HistoryOptions {
   signal?: AbortSignal;
 }
 
-/** History only changes when a session closes, so one import per symbol lasts a while. */
 const HISTORY_FRESH_MS = 3 * 60 * 60_000;
 const HISTORY_RETRY_MS = 2 * 60_000;
 const HISTORY_FORCE_MIN_MS = 60_000;
@@ -83,9 +81,7 @@ export interface IngestionSummary {
 }
 
 export interface SyncOptions {
-  /** Limit to these symbols; defaults to SYNC_SYMBOLS, then all active instruments. */
   symbols?: readonly string[];
-  /** Refetch instruments that already have a final candle for the latest session. */
   force?: boolean;
   signal?: AbortSignal;
 }
@@ -95,7 +91,6 @@ export interface BackfillOptions {
   symbols?: readonly string[];
   from?: string;
   to?: string;
-  /** Replace stored candles whose values differ. Default false: report them as conflicts. */
   overwrite?: boolean;
   dryRun?: boolean;
 }
@@ -110,7 +105,6 @@ const emptyCounts = (requested = 0): repo.RunCounts => ({
   failed: 0,
 });
 
-/** Keeps the first N entries for the run record while still counting all of them. */
 function capped<T>(list: T[], item: T): void {
   if (list.length < MAX_DETAIL_ENTRIES) list.push(item);
 }
@@ -125,7 +119,6 @@ interface FetchedItem {
 export function createIngestionService(deps: IngestionDeps) {
   const log = deps.logger.child({ module: 'ingestion' });
 
-  /** Diffs fetched candles against storage and writes candles, quotes and patches in one transaction. */
   async function persist(items: readonly FetchedItem[], counts: repo.RunCounts, skipped: SkippedRecord[], overwrite: boolean) {
     const candles = items.flatMap((i) => (i.candle ? [{ symbol: i.symbol, candle: i.candle }] : []));
     const stored = await repo.getStoredCandles(candles.map((c) => c.candle));
@@ -148,12 +141,6 @@ export function createIngestionService(deps: IngestionDeps) {
     });
   }
 
-  /**
-   * Holds the lock for the whole run. It is renewed on a timer as well as after
-   * every batch, so the TTL can stay short: if the process is killed mid-run
-   * (a dev restart, Windows stopping the process), the lock frees itself within
-   * one TTL instead of blocking every scheduled sync until a long TTL runs out.
-   */
   async function withLock<T>(fn: (owner: string) => Promise<T>): Promise<T> {
     const owner = randomUUID();
     if (!(await repo.acquireLock(LOCK_NAME, owner, deps.config.lockTtlMs))) throw new IngestionLockedError();
@@ -216,7 +203,6 @@ export function createIngestionService(deps: IngestionDeps) {
           return await finish('FAILED', `could not start a provider session: ${err.message}`);
         }
 
-        // Incremental: once a session has closed, instruments with a final candle for it are done.
         let targets = instruments;
         if (!options.force && !marketStatus.isOpen && marketStatus.asOfDate) {
           const done = await repo.instrumentsWithFinalCandle(instruments.map((i) => i.id), marketStatus.asOfDate);
@@ -411,10 +397,6 @@ export function createIngestionService(deps: IngestionDeps) {
 
   const inFlightRefresh = new Map<string, Promise<void>>();
 
-  /**
-   * Fetches one instrument's latest snapshot and stores it. Concurrent calls for
-   * the same symbol share one upstream request. Throws ProviderError on failure.
-   */
   function refreshInstrument(inst: repo.InstrumentRef): Promise<void> {
     const existing = inFlightRefresh.get(inst.symbol);
     if (existing) return existing;
@@ -463,7 +445,6 @@ export function createIngestionService(deps: IngestionDeps) {
     }
   }
 
-  /** NEPSE's final values replace differing stored candles, including provisional ones. */
   function importHistory(inst: repo.InstrumentRef, options: { force?: boolean } = {}): Promise<HistoryImportResult> {
     const existing = inFlightHistory.get(inst.symbol);
     if (existing) return existing;

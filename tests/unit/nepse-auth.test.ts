@@ -8,7 +8,6 @@ import {
 import { ProviderError } from '../../src/modules/ingestion/providers/provider-error.js';
 
 type Fn = (a: number, b: number, c: number, d: number, e: number) => number;
-// The original, unmodified algorithms.js is the oracle for the port.
 const legacy = createRequire(import.meta.url)('../fixtures/legacy-algorithms.cjs') as Record<'cdx' | 'rdx' | 'bdx' | 'ndx' | 'mdx', Fn>;
 
 interface Salts {
@@ -20,7 +19,6 @@ interface Salts {
   salt5: number;
 }
 
-/** Verbatim copy of generateNewToken from the original nepse.js. */
 function legacyGenerateNewToken(e: Salts): string {
   const n1 = legacy.cdx(e.salt1, e.salt2, e.salt3, e.salt4, e.salt5);
   const n2 = legacy.rdx(e.salt1, e.salt2, e.salt4, e.salt3, e.salt5);
@@ -39,7 +37,6 @@ const legacyDummyData = [
   157, 178, 631, 192, 734, 445, 192, 883, 187, 122, 591, 731, 852, 384, 565, 596, 451, 772, 624, 691,
 ];
 
-// A deterministic 250-character token, like the real accessToken length.
 const TOKEN = Array.from({ length: 250 }, (_, i) => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[(i * 7 + 3) % 62]).join('');
 
 describe('tokenCutPositions (port of cdx/rdx/bdx/ndx/mdx)', () => {

@@ -6,10 +6,6 @@ import multer from 'multer';
 import { env } from '../config/env.js';
 import { AppError, ErrorCode } from './errors/app-error.js';
 
-/**
- * Deposit screenshots and holding documents are stored on local disk under
- * UPLOAD_DIR with random names, and only served through authorized routes.
- */
 const ROOT = path.resolve(env.UPLOAD_DIR);
 
 const IMAGE_TYPES: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
@@ -20,7 +16,6 @@ const DOCUMENT_TYPES: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
 };
 
-/** Leading bytes each accepted type must start with; the browser-sent MIME type alone isn't trusted. */
 function sniff(file: string): string | null {
   const fd = openSync(file, 'r');
   const buf = Buffer.alloc(12);
@@ -56,7 +51,6 @@ function uploader(folder: string, allowed: Record<string, string>) {
 export const screenshotUpload = uploader('deposits', IMAGE_TYPES).single('screenshot');
 export const documentUpload = uploader('documents', DOCUMENT_TYPES).single('file');
 
-/** Checks an uploaded file's content matches its declared type; deletes it and throws if not. */
 export function verifyUpload(file: Express.Multer.File): { storagePath: string; mime: string } {
   const detected = sniff(file.path);
   const zipType = file.mimetype.includes('openxmlformats');
@@ -71,7 +65,6 @@ export function discardUpload(absolutePath: string): void {
   try {
     unlinkSync(absolutePath);
   } catch {
-    // Already gone.
   }
 }
 
@@ -79,7 +72,6 @@ export function removeStored(storagePath: string): void {
   discardUpload(path.join(ROOT, storagePath));
 }
 
-/** Streams a stored file. Images display inline; anything else downloads. */
 export function sendStored(res: Response, storagePath: string, mime: string, downloadName?: string): void {
   const abs = path.resolve(ROOT, storagePath);
   if (!abs.startsWith(ROOT + path.sep)) throw new AppError(404, ErrorCode.NOT_FOUND, 'File not found');

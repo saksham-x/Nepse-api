@@ -1,6 +1,5 @@
 import type { CandleSource } from '@prisma/client';
 
-/** A validated daily candle ready to be written. Prices are plain numbers from the source. */
 export interface NormalizedCandle {
   instrumentId: number;
   tradeDate: string;
@@ -28,7 +27,6 @@ export interface NormalizedQuote {
   fetchedAt: Date;
 }
 
-/** Only fields the provider actually supplied; never used to blank stored values. */
 export interface InstrumentPatch {
   instrumentId: number;
   name?: string;

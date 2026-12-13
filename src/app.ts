@@ -24,7 +24,6 @@ export function createApp(): Express {
     pinoHttp({
       logger,
       genReqId: (req) => req.id,
-      // Per-request lines are debug noise (server errors are logged by errorHandler); set LOG_LEVEL=debug to see them.
       customLogLevel: () => 'debug',
       serializers: {
         req: (req: { id: string; method: string; url: string }) => ({ id: req.id, method: req.method, url: req.url }),

@@ -3,9 +3,7 @@ import type { Logger } from '../../config/logger.js';
 import { IngestionLockedError, type IngestionSummary } from './ingestion.service.js';
 
 export interface SyncSchedulerDeps {
-  /** One or more cron expressions (5 or 6 fields). A run fires whenever any of them matches. */
   expressions: string[];
-  /** IANA timezone the expressions are read in, e.g. Asia/Kathmandu. */
   timezone: string;
   run: (signal: AbortSignal) => Promise<IngestionSummary>;
   logger: Logger;
@@ -20,7 +18,6 @@ export interface SyncSchedulerStatus {
   lastRun: { startedAt: string; finishedAt: string; outcome: string } | null;
 }
 
-/** Throws with a readable message if any expression is invalid. */
 export function validateCronExpressions(expressions: string[], timezone: string): void {
   for (const expr of expressions) {
     try {
@@ -31,11 +28,6 @@ export function validateCronExpressions(expressions: string[], timezone: string)
   }
 }
 
-/**
- * Runs the market-data sync on cron schedules. Runs never overlap inside this
- * process (a fire during a run is skipped), and the ingestion DB lock stops
- * overlap with `npm run sync` or other processes.
- */
 export function createSyncScheduler(deps: SyncSchedulerDeps) {
   const log = deps.logger.child({ module: 'sync-scheduler' });
   const controller = new AbortController();
@@ -86,14 +78,12 @@ export function createSyncScheduler(deps: SyncSchedulerDeps) {
         'cron sync scheduler enabled',
       );
     },
-    /** Stops future fires, asks a running sync to stop at its next item, and waits for it. */
     async stop(): Promise<void> {
       for (const job of jobs) job.stop();
       jobs = [];
       controller.abort();
       await running;
     },
-    /** Runs a sync now, outside the schedule (same overlap rules). */
     runNow: () => fire('manual'),
     status(): SyncSchedulerStatus {
       return {
@@ -111,7 +101,6 @@ export function createSyncScheduler(deps: SyncSchedulerDeps) {
 export type SyncScheduler = ReturnType<typeof createSyncScheduler>;
 
 let active: SyncScheduler | undefined;
-/** The process's scheduler, if one was started (read by /health). */
 export const getActiveSyncScheduler = () => active;
 export const setActiveSyncScheduler = (s: SyncScheduler | undefined) => {
   active = s;

@@ -18,11 +18,6 @@ async function hasOpenExit(db: Prisma.TransactionClient, membershipId: number) {
   return (await db.exitRequest.count({ where: { membershipId, status: { in: ['REQUESTED', 'APPROVED'] } } })) > 0;
 }
 
-// ---------------------------------------------------------------------------
-// Deposits
-// ---------------------------------------------------------------------------
-
-/** Issues units for a deposit at the NAV just before it, and records the cash. Runs inside `db`'s transaction. */
 async function issueUnits(req: Request, db: Prisma.TransactionClient, deposit: Deposit, portfolio: Portfolio) {
   await lockPortfolio(db, portfolio.id);
   const before = await computeState(portfolio.id, db);
@@ -123,11 +118,9 @@ export interface ManualDepositInput {
   method: PaymentMethod;
   reference?: string | undefined;
   note?: string | undefined;
-  /** When the money actually arrived ('YYYY-MM-DD'); decides whether the late fee applies. Defaults to today. */
   receivedOn?: string | undefined;
 }
 
-/** A deposit the admin received directly (cash, or already verified): approved immediately. */
 export async function createManualDeposit(req: Request, portfolio: Portfolio, input: ManualDepositInput) {
   return prisma.$transaction(async (db) => {
     const membership = await db.membership.findFirst({ where: { id: input.membershipId, portfolioId: portfolio.id, status: 'ACTIVE' }, include: { user: true } });
@@ -143,7 +136,6 @@ export async function createManualDeposit(req: Request, portfolio: Portfolio, in
         reference: input.reference ?? null,
         note: input.note ?? 'Recorded by admin',
         submittedById: req.auth!.user.id,
-        // Midday Kathmandu time on the day received, so it lands on that calendar date.
         ...(input.receivedOn ? { submittedAt: new Date(kathmanduMidnight(input.receivedOn).getTime() + 12 * 3_600_000) } : {}),
       },
     });
@@ -165,10 +157,6 @@ export async function createManualDeposit(req: Request, portfolio: Portfolio, in
     return result.deposit;
   });
 }
-
-// ---------------------------------------------------------------------------
-// Contribution tracker
-// ---------------------------------------------------------------------------
 
 export interface TrackerRow {
   membershipId: number;
@@ -196,7 +184,6 @@ export async function contributionTracker(portfolio: Portfolio, opts: { membersh
     where: { portfolioId: portfolio.id, membershipId: { in: memberships.map((m) => m.id) }, period: { in: months }, status: { in: ['APPROVED', 'PENDING'] } },
     select: { membershipId: true, period: true, status: true, amount: true, submittedAt: true },
   });
-  // Earliest month each member has paid (or tried to pay) for, at any time.
   const firstPaid = await prisma.deposit.groupBy({
     by: ['membershipId'],
     where: { portfolioId: portfolio.id, membershipId: { in: memberships.map((m) => m.id) }, status: { in: ['APPROVED', 'PENDING'] } },
@@ -205,7 +192,6 @@ export async function contributionTracker(portfolio: Portfolio, opts: { membersh
   const firstPaidBy = new Map(firstPaid.map((f) => [f.membershipId, f._min.period]));
 
   const rows: TrackerRow[] = memberships.map((m) => {
-    // Owed from the month the member joined, or from the earliest month they paid for if that is earlier.
     const joined = kathmanduMonth(m.joinedAt);
     const paidFrom = firstPaidBy.get(m.id);
     const startsFrom = paidFrom && paidFrom < joined ? paidFrom : joined;
@@ -258,10 +244,6 @@ export async function sendReminders(req: Request, portfolio: Portfolio, membersh
   });
   return { reminded: due.length };
 }
-
-// ---------------------------------------------------------------------------
-// Exits
-// ---------------------------------------------------------------------------
 
 export async function requestExit(req: Request, portfolio: Portfolio, membership: Membership, reason?: string) {
   if (await hasOpenExit(prisma, membership.id)) throw invalidState('You already have an open exit request');
@@ -324,7 +306,6 @@ export async function rejectExit(req: Request, portfolio: Portfolio, exitId: num
   });
 }
 
-/** Pays out an approved exit: cash leaves, the member's units are redeemed and the membership closes. */
 export async function markExitPaid(req: Request, portfolio: Portfolio, exitId: number, reference?: string) {
   return prisma.$transaction(async (db) => {
     await lockPortfolio(db, portfolio.id);
@@ -365,10 +346,6 @@ export async function markExitPaid(req: Request, portfolio: Portfolio, exitId: n
     return updated;
   });
 }
-
-// ---------------------------------------------------------------------------
-// Transactions
-// ---------------------------------------------------------------------------
 
 export const MANUAL_TYPES = ['BUY', 'SELL', 'DIVIDEND', 'BONUS_SHARE', 'RIGHT_SHARE', 'FEE', 'WITHDRAWAL', 'ADJUSTMENT'] as const;
 export type ManualType = (typeof MANUAL_TYPES)[number];
@@ -427,7 +404,6 @@ const candidate = (id: number, input: TransactionInput, d: ReturnType<typeof dat
   fees: d.fees,
 });
 
-/** Replays the ledger with the change applied and refuses it if a sale would exceed holdings. */
 async function assertLedgerOk(db: Prisma.TransactionClient, portfolioId: number, candidate: LedgerTx, excludeId?: number) {
   const state = await computeState(portfolioId, db, [candidate], excludeId);
   const problem = state.ledger.problems[0];
@@ -511,7 +487,6 @@ export async function reverseTransaction(req: Request, portfolio: Portfolio, txI
   return prisma.$transaction(async (db) => {
     await lockPortfolio(db, portfolio.id);
     const tx = await editableTx(db, portfolio, txId);
-    // Removing a buy can make a later sale invalid.
     const state = await computeState(portfolio.id, db, [], tx.id);
     if (state.ledger.problems[0]) throw invalidState(`Reversing this would break a later transaction: ${state.ledger.problems[0].message}`);
     const updated = await db.portfolioTransaction.update({ where: { id: tx.id }, data: { status: 'REVERSED', reversedAt: new Date(), reverseNote: note } });

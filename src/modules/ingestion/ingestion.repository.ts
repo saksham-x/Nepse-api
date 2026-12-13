@@ -27,7 +27,6 @@ export async function findInstrumentsBySymbols(symbols: readonly string[]): Prom
   return new Map(rows.map((r) => [r.symbol, r]));
 }
 
-/** Instruments that already have a final (non-provisional) candle for `tradeDate`. */
 export async function instrumentsWithFinalCandle(instrumentIds: readonly number[], tradeDate: string): Promise<Set<number>> {
   if (instrumentIds.length === 0) return new Set();
   const rows = await prisma.dailyCandle.findMany({
@@ -37,7 +36,6 @@ export async function instrumentsWithFinalCandle(instrumentIds: readonly number[
   return new Set(rows.map((r) => r.instrumentId));
 }
 
-/** Stored candles keyed by instrument id, then trade date. */
 export async function getStoredCandles(
   keys: readonly { instrumentId: number; tradeDate: string }[],
 ): Promise<Map<number, Map<string, StoredCandle>>> {
@@ -78,7 +76,6 @@ function upsertCandlesSql(candles: readonly NormalizedCandle[], now: Date): Pris
   const values = candles.map(
     (c) => Prisma.sql`(${c.instrumentId}, ${c.tradeDate}, ${fixed4(c.open)}, ${fixed4(c.high)}, ${fixed4(c.low)}, ${fixed4(c.close)}, ${c.volume}, ${c.trades}, ${c.isProvisional}, ${c.source}, ${now}, ${now})`,
   );
-  // `trades` keeps the stored value when the source did not supply one.
   return Prisma.sql`
     INSERT INTO \`daily_candles\`
       (\`instrument_id\`, \`trade_date\`, \`open\`, \`high\`, \`low\`, \`close\`, \`volume\`, \`trades\`, \`is_provisional\`, \`source\`, \`created_at\`, \`updated_at\`)
@@ -109,7 +106,6 @@ function upsertQuote(q: NormalizedQuote) {
     marketOpen: q.marketOpen,
     fetchedAt: q.fetchedAt,
   };
-  // Missing optional fields never blank previously stored values.
   const update = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));
   return prisma.quote.upsert({ where: { instrumentId: q.instrumentId }, create: { instrumentId: q.instrumentId, ...data }, update });
 }
@@ -126,7 +122,6 @@ function applyPatch(p: InstrumentPatch) {
   });
 }
 
-/** Writes a batch of already-fetched data atomically. No network I/O happens inside. */
 export async function writeBatch(batch: {
   candles: readonly NormalizedCandle[];
   quotes: readonly NormalizedQuote[];
@@ -138,10 +133,6 @@ export async function writeBatch(batch: {
   ops.push(...batch.quotes.map(upsertQuote), ...batch.patches.map(applyPatch));
   if (ops.length > 0) await prisma.$transaction(ops);
 }
-
-// ---------------------------------------------------------------------------
-// Runs and locking
-// ---------------------------------------------------------------------------
 
 export interface RunCounts {
   requested: number;
@@ -174,10 +165,6 @@ export function finishRun(
   });
 }
 
-/**
- * Marks RUNNING runs that are not `exceptId` as ABANDONED. Only called while
- * holding the ingestion lock, so any other RUNNING row belongs to a dead process.
- */
 export async function abandonOrphanedRuns(exceptId: number): Promise<number> {
   const res = await prisma.ingestionRun.updateMany({
     where: { status: 'RUNNING', id: { not: exceptId } },
@@ -195,7 +182,6 @@ export async function acquireLock(name: string, owner: string, ttlMs: number): P
   } catch (err) {
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
   }
-  // Take over only an expired lock; the conditional update is atomic.
   const res = await prisma.ingestionLock.updateMany({
     where: { name, expiresAt: { lt: now } },
     data: { owner, acquiredAt: now, expiresAt },

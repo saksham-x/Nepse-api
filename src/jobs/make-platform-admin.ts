@@ -1,9 +1,3 @@
-/**
- * Grants (or with --revoke, removes) the platform admin role for an existing account.
- *
- *   npm run make-platform-admin -- --email you@example.com
- *   npm run make-platform-admin -- --email you@example.com --revoke
- */
 import { parseArgs } from 'node:util';
 import { logger } from '../config/logger.js';
 import { prisma } from '../config/prisma.js';

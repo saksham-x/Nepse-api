@@ -1,7 +1,3 @@
-/**
- * Runs `tick` repeatedly; each run returns the delay before the next one.
- * Runs never overlap, and `stop()` waits for the current one to finish.
- */
 export function createPollLoop(tick: () => Promise<number>, onError: (err: unknown) => number) {
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
@@ -33,7 +29,6 @@ export function createPollLoop(tick: () => Promise<number>, onError: (err: unkno
       clearTimeout(timer);
       await running;
     },
-    /** True once stop() was called; long ticks check it to end early. */
     stopRequested: () => stopRequested,
   };
 }

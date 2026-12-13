@@ -11,7 +11,6 @@ interface BodyParserError extends Error {
   status?: number;
 }
 
-/** Translates any thrown value into the single public error shape. */
 export function toAppError(err: unknown): AppError {
   if (err instanceof AppError) return err;
 

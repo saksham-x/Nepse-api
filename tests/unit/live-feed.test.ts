@@ -40,7 +40,6 @@ describe('live feed', () => {
     expect(deps.publishSnapshot).toHaveBeenCalledTimes(2);
     expect(deps.publishMarket).toHaveBeenCalledWith({ isOpen: true, rawStatus: 'OPEN', asOf: '2024-06-12T05:00:00.000Z', asOfDate: '2024-06-12' });
 
-    // Only fetchedAt differs: nothing new to publish.
     await feed.tick();
     expect(deps.publishSnapshot).toHaveBeenCalledTimes(2);
     expect(deps.publishMarket).toHaveBeenCalledTimes(1);

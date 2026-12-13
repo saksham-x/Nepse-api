@@ -5,7 +5,6 @@ export interface CsvRow {
   values: Record<string, string>;
 }
 
-/** Minimal RFC 4180 parser: quoted fields, escaped quotes, CRLF/LF line endings. */
 export function parseCsv(text: string): { header: string[]; rows: CsvRow[] } {
   const records: { line: number; fields: string[] }[] = [];
   let fields: string[] = [];
@@ -71,7 +70,6 @@ const COLUMN_ALIASES: Record<string, string[]> = {
 };
 const REQUIRED = ['symbol', 'date', 'open', 'high', 'low', 'close', 'volume'] as const;
 
-/** Maps canonical column names to the header actually present in the file. */
 export function resolveColumns(header: readonly string[]): Record<string, string> {
   const resolved: Record<string, string> = {};
   for (const [canonical, aliases] of Object.entries(COLUMN_ALIASES)) {
@@ -85,7 +83,6 @@ export function resolveColumns(header: readonly string[]): Record<string, string
   return resolved;
 }
 
-/** Parses '1,234.50' style numbers. Empty or non-numeric input returns null. */
 export function parseCsvNumber(value: string | undefined): number | null {
   if (value === undefined) return null;
   const cleaned = value.replace(/,/g, '').trim();
@@ -93,7 +90,6 @@ export function parseCsvNumber(value: string | undefined): number | null {
   return Number(cleaned);
 }
 
-/** Accepts YYYY-MM-DD or YYYY/MM/DD. Anything else returns null (no locale guessing). */
 export function parseCsvDate(value: string | undefined): string | null {
   const v = value?.trim().slice(0, 10).replace(/\//g, '-') ?? '';
   return isValidTradeDate(v) ? v : null;

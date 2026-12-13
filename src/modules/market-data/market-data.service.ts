@@ -17,9 +17,7 @@ import type { CandleRangeQuery } from './market-data.validation.js';
 export interface ResolvedRange {
   interval: Interval;
   limit: number;
-  /** Inclusive lower bound, aligned to a bucket start. */
   fromInclusive?: string;
-  /** Exclusive upper bound. */
   beforeExclusive: string;
 }
 
@@ -27,7 +25,6 @@ export function resolveRange(query: CandleRangeQuery, today: string): ResolvedRa
   const { interval, limit } = query;
   let beforeExclusive = addDays(query.to ?? today, 1);
   if (query.before) {
-    // Align to a bucket start so an aggregated bucket is never split across pages.
     const aligned = bucketStart(query.before, interval);
     if (aligned < beforeExclusive) beforeExclusive = aligned;
   }
@@ -39,12 +36,6 @@ export function resolveRange(query: CandleRangeQuery, today: string): ResolvedRa
   };
 }
 
-/**
- * Builds one page from daily rows fetched newest-first with `take` =
- * (limit + 1) * max days per bucket. If the fetch was cut off, the oldest bucket
- * may be incomplete, so it is dropped and left for the next page; there are
- * always at least `limit` complete buckets left in that case.
- */
 export function buildPage(rowsDesc: readonly DailyBar[], interval: Interval, limit: number, take: number): CandlePage {
   const cutOff = rowsDesc.length >= take;
   const buckets = aggregate([...rowsDesc].reverse(), interval);
@@ -65,7 +56,6 @@ export async function getCandlePage(instrument: Instrument, range: ResolvedRange
   return buildPage(rows, range.interval, range.limit, take);
 }
 
-/** Every candle strictly before `beforeExclusive`, ascending; used for indicator warm-up. */
 export async function getFullSeries(instrument: Instrument, interval: Interval, beforeExclusive: string): Promise<Candle[]> {
   const rows = await repo.findDailyBarsDesc({ instrumentId: instrument.id, beforeExclusive });
   return aggregate(rows.reverse(), interval);
@@ -104,7 +94,6 @@ export type HistoryStatus =
   | { state: 'pending' }
   | { state: 'failed'; errorCode: string };
 
-/** Never throws. If NEPSE is slow, the import continues in the background and the caller answers with stored data. */
 export async function ensureHistory(instrument: Instrument, options: { force?: boolean } = {}): Promise<HistoryStatus> {
   if (!env.HISTORY_ON_DEMAND && !options.force) return { state: 'off' };
   const task = getIngestionService().importHistory(instrument, options);
@@ -166,7 +155,6 @@ function toQuoteDto(symbol: string, q: Quote) {
 
 export type QuoteDto = ReturnType<typeof toQuoteDto>;
 
-/** Stored quote and newest daily candle for an instrument; what live subscribers receive. */
 export async function getLiveSnapshot(instrument: Instrument): Promise<{ symbol: string; quote: QuoteDto | null; candle: Candle | null }> {
   const [quote, bars] = await Promise.all([
     repo.findQuote(instrument.id),
@@ -177,14 +165,8 @@ export async function getLiveSnapshot(instrument: Instrument): Promise<{ symbol:
 
 const ageSeconds = (q: Quote, now: Date) => Math.max(0, Math.round((now.getTime() - q.fetchedAt.getTime()) / 1000));
 
-/** A forced refresh within this many seconds of the last fetch reuses it, so a refresh button can't hammer NEPSE. */
 const FORCE_REFRESH_MIN_AGE_SECONDS = 10;
 
-/**
- * The stored quote. With `force` (the site's refresh button) it is fetched from
- * NEPSE first, unless it is only seconds old; otherwise only when stale and
- * QUOTE_ON_DEMAND_REFRESH is on.
- */
 export async function getQuote(symbol: string, options: { force?: boolean } = {}) {
   const instrument = await requireInstrument(symbol);
   let quote = await repo.findQuote(instrument.id);
@@ -203,7 +185,6 @@ export async function getQuote(symbol: string, options: { force?: boolean } = {}
       if (!(err instanceof ProviderError)) throw err;
       const appError = toAppError(err);
       logger.warn({ symbol, kind: err.kind, message: err.message }, 'on-demand quote refresh failed');
-      // Without stored data the failure is the answer; with it, serve stored data and say so.
       if (!quote) throw appError;
       refresh = { attempted: true, succeeded: false, errorCode: appError.code };
     }

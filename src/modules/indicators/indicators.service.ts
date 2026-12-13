@@ -10,7 +10,6 @@ import type { IndicatorQuery } from './indicators.validation.js';
 
 type Point = { time: string; value: number } | { time: string; macd: number; signal: number; histogram: number };
 
-/** Number of bars before the first defined value, per indicator. */
 export function warmupBars(q: IndicatorQuery): number {
   switch (q.type) {
     case 'sma':
@@ -23,7 +22,6 @@ export function warmupBars(q: IndicatorQuery): number {
   }
 }
 
-/** Computes the indicator over a full ascending close series. Pure. */
 export function computeIndicator(closes: readonly number[], q: IndicatorQuery) {
   switch (q.type) {
     case 'sma':
@@ -37,14 +35,6 @@ export function computeIndicator(closes: readonly number[], q: IndicatorQuery) {
   }
 }
 
-/**
- * Indicator values aligned to the same page of candles that
- * GET /candles would return for the same range parameters.
- *
- * Values are computed over the instrument's entire stored history up to the end
- * of the page, so a value is identical no matter which page it appears on.
- * Points still inside the warm-up period are omitted.
- */
 export async function getIndicator(symbol: string, q: IndicatorQuery) {
   const instrument = await requireInstrument(symbol);
   await ensureHistory(instrument);
@@ -56,7 +46,6 @@ export async function getIndicator(symbol: string, q: IndicatorQuery) {
   const last = page.candles[page.candles.length - 1];
   if (!last) return { data: [] as Point[], meta: { ...meta, indicator: q.type, params, warmupBars: warmupBars(q), insufficientHistory: false } };
 
-  // Same upper bound as the page, so the newest (possibly partial) bucket matches the candle exactly.
   const upto = await getFullSeries(instrument, q.interval, range.beforeExclusive);
   const values = computeIndicator(upto.map((c) => c.close), q);
 

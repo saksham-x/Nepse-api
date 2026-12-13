@@ -7,9 +7,7 @@ import type { MarketStatus } from '../ingestion/providers/nepse.types.js';
 import type { LiveSnapshot, MarketStatusDto } from './realtime.types.js';
 
 export interface LiveFeedDeps {
-  /** Instruments that currently have at least one subscriber. */
   targets: () => Instrument[];
-  /** Fetches one instrument from the provider and stores it (throws ProviderError). */
   refresh: (instrument: Instrument) => Promise<void>;
   snapshot: (instrument: Instrument) => Promise<LiveSnapshot>;
   marketStatus: () => Promise<MarketStatus>;
@@ -31,17 +29,11 @@ export const toMarketStatusDto = (s: MarketStatus): MarketStatusDto => ({
   asOfDate: s.asOfDate,
 });
 
-/** Identifies the market data in a snapshot; `fetchedAt` changes on every poll, so it is left out. */
 function fingerprint(s: LiveSnapshot): string {
   const { fetchedAt: _fetchedAt, ...quote } = s.quote ?? { fetchedAt: null };
   return JSON.stringify([quote, s.candle]);
 }
 
-/**
- * Polls the provider for subscribed instruments only, faster while the market
- * is open, and publishes a snapshot whenever its market data changes. Every
- * refresh is also stored, so REST reads see the same data.
- */
 export function createLiveFeed(deps: LiveFeedDeps) {
   const log = deps.logger.child({ module: 'live-feed' });
   const lastPublished = new Map<string, string>();
@@ -65,7 +57,6 @@ export function createLiveFeed(deps: LiveFeedDeps) {
     publishIfChanged(await deps.snapshot(instrument));
   }
 
-  /** One pass over all targets; returns the delay before the next pass. */
   async function tick(): Promise<number> {
     const targets = deps.targets();
     const tracked = new Set(targets.map((t) => t.symbol));
@@ -98,13 +89,8 @@ export function createLiveFeed(deps: LiveFeedDeps) {
     start: loop.start,
     stop: loop.stop,
 
-    /** Latest market status seen by the feed, if any. */
     marketStatus: (): MarketStatusDto | null => lastMarket,
 
-    /**
-     * Refreshes a newly subscribed instrument right away instead of waiting for
-     * the next pass, unless its stored quote is already fresh.
-     */
     async refreshNow(instrument: Instrument, current: LiveSnapshot): Promise<void> {
       lastPublished.set(instrument.symbol, fingerprint(current));
       const fetchedAt = current.quote ? Date.parse(current.quote.fetchedAt) : 0;
@@ -112,7 +98,6 @@ export function createLiveFeed(deps: LiveFeedDeps) {
       await poll(instrument);
     },
 
-    /** Exposed for tests. */
     tick,
   };
 }

@@ -1,15 +1,5 @@
 import { assertPeriod } from './sma.js';
 
-/**
- * Relative Strength Index using Wilder's smoothing.
- *
- * - change[i] = close[i] - close[i-1]
- * - The first average gain/loss is the simple mean over changes 1..period, so
- *   the first RSI value is at index `period` (needs period + 1 closes).
- * - Afterwards avg = (prevAvg * (period - 1) + current) / period.
- * - RSI = 100 - 100 / (1 + avgGain / avgLoss). If avgLoss is 0, RSI is 100;
- *   if both averages are 0 (flat prices), RSI is 50.
- */
 export function rsi(closes: readonly number[], period: number): (number | null)[] {
   assertPeriod(period);
   const out: (number | null)[] = new Array(closes.length).fill(null);

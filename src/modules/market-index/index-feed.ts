@@ -10,7 +10,6 @@ type ProviderCall = () => Promise<{ data: unknown; marketStatus: MarketStatus }>
 export interface IndexFeedDeps {
   getSummary: ProviderCall;
   getGraph: ProviderCall;
-  /** Whether anyone is listening; the provider is not polled otherwise. */
   hasSubscribers: () => boolean;
   publish: (update: IndexUpdate) => void;
   logger: Logger;
@@ -18,32 +17,22 @@ export interface IndexFeedDeps {
   config: {
     openIntervalMs: number;
     closedIntervalMs: number;
-    /** Wait at least this long before retrying a failed intraday backfill. */
     graphRetryMs: number;
   };
 }
 
 export interface IndexUpdate {
   snapshot: IndexSnapshot;
-  /** Point appended by this poll, if any. */
   point: IndexPoint | null;
 }
 
 export interface IndexState {
   snapshot: IndexSnapshot | null;
-  /** Intraday points for the session of `snapshot`, ascending. */
   points: IndexPoint[];
 }
 
-/** A full session at a 5 s poll is ~3,000 points; this only guards against runaway growth. */
 const MAX_POINTS = 10_000;
 
-/**
- * Keeps the NEPSE Index and today's intraday series in memory. While someone is
- * subscribed it polls the index summary (every `openIntervalMs` while the market
- * is open), appends a point per poll and publishes the update. The intraday
- * graph endpoint is used, when it works, to fill in the session so far.
- */
 export function createIndexFeed(deps: IndexFeedDeps) {
   const log = deps.logger.child({ module: 'index-feed' });
   let snapshot: IndexSnapshot | null = null;
@@ -52,7 +41,6 @@ export function createIndexFeed(deps: IndexFeedDeps) {
   let graphLoadedFor: string | null = null;
   let graphFailedAt = 0;
   let inFlight: Promise<number> | null = null;
-  /** Whether the last poll succeeded; transitions are logged once instead of every poll. */
   let healthy = false;
 
   async function backfill(date: string): Promise<void> {
@@ -61,7 +49,6 @@ export function createIndexFeed(deps: IndexFeedDeps) {
       const { data } = await deps.getGraph();
       const fetched = mapIndexGraph(data).filter((p) => kathmanduDate(new Date(p.time * 1000)) === date);
       if (fetched.length === 0) throw new ProviderError('invalid_response', 'intraday graph had no usable points for the session');
-      // Polled points are newer than the graph's, so they win on equal times.
       points = mergePoints(fetched, points);
       graphLoadedFor = date;
       log.debug({ points: fetched.length }, 'intraday index backfilled');
@@ -99,7 +86,6 @@ export function createIndexFeed(deps: IndexFeedDeps) {
     }
     await backfill(date);
 
-    // While closed the value doesn't move; only record it if the series is empty.
     let point: IndexPoint | null = null;
     const last = points[points.length - 1];
     if (mapped.marketOpen || !last) {
@@ -119,7 +105,6 @@ export function createIndexFeed(deps: IndexFeedDeps) {
     return mapped.marketOpen ? deps.config.openIntervalMs : deps.config.closedIntervalMs;
   }
 
-  /** Polls now; concurrent callers share one request. */
   function refresh(): Promise<number> {
     inFlight ??= poll().finally(() => {
       inFlight = null;

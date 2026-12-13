@@ -2,7 +2,6 @@ import { round } from '../../common/utils/serialize.js';
 import { parseKathmanduDateTime } from '../../common/utils/time.js';
 import { indexSummaryItemSchema, indexSummaryResponseSchema, indexGraphResponseSchema, type MarketStatus } from '../ingestion/providers/nepse.types.js';
 
-/** nepalstock.com.np id of the main NEPSE Index. */
 export const NEPSE_INDEX_ID = 58;
 
 export interface IndexSnapshot {
@@ -15,12 +14,10 @@ export interface IndexSnapshot {
   low: number | null;
   fiftyTwoWeekHigh: number | null;
   fiftyTwoWeekLow: number | null;
-  /** Provider time of the value, or fetch time when the provider gives none (ISO-8601 UTC). */
   asOf: string;
   marketOpen: boolean;
 }
 
-/** One intraday point; `time` is a UNIX timestamp in seconds. */
 export interface IndexPoint {
   time: number;
   value: number;
@@ -29,7 +26,6 @@ export interface IndexPoint {
 const positive = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
 const finite = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** Picks the NEPSE Index out of /api/nots/nepse-index. Returns null if it is missing or unusable. */
 export function mapIndexSummary(data: unknown, marketStatus: MarketStatus, fetchedAt: Date): IndexSnapshot | null {
   const list = indexSummaryResponseSchema.safeParse(data);
   if (!list.success) return null;
@@ -64,7 +60,6 @@ export function mapIndexSummary(data: unknown, marketStatus: MarketStatus, fetch
   };
 }
 
-/** Converts a [time, value] pair or {time|x, value|y} object to a point. Times in ms are scaled to s. */
 function toPoint(raw: unknown): IndexPoint | null {
   let t: unknown;
   let v: unknown;
@@ -78,14 +73,12 @@ function toPoint(raw: unknown): IndexPoint | null {
   return { time: Math.floor(t > 1e12 ? t / 1000 : t), value: v };
 }
 
-/** Intraday points from /api/nots/graph/index/{id}, ascending by time, one per second. */
 export function mapIndexGraph(data: unknown): IndexPoint[] {
   const list = indexGraphResponseSchema.safeParse(data);
   if (!list.success) return [];
   return mergePoints([], list.data.flatMap((raw) => toPoint(raw) ?? []));
 }
 
-/** Union of two point lists, ascending; `incoming` wins on equal times. */
 export function mergePoints(existing: readonly IndexPoint[], incoming: readonly IndexPoint[]): IndexPoint[] {
   const byTime = new Map<number, IndexPoint>();
   for (const p of existing) byTime.set(p.time, p);

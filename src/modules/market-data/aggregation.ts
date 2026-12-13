@@ -1,10 +1,6 @@
 import { addDays, dayOfWeek } from '../../common/utils/time.js';
 import type { Candle, DailyBar, Interval } from './market-data.types.js';
 
-/**
- * Calendar start of the bucket containing `date`. Weeks start on Sunday, the
- * first NEPSE trading day of the week; months start on the 1st.
- */
 export function bucketStart(date: string, interval: Interval): string {
   switch (interval) {
     case '1d':
@@ -16,13 +12,8 @@ export function bucketStart(date: string, interval: Interval): string {
   }
 }
 
-/** Upper bound on calendar days per bucket, used to size daily-row fetches. */
 export const MAX_DAYS_PER_BUCKET: Record<Interval, number> = { '1d': 1, '1w': 7, '1mo': 31 };
 
-/**
- * Aggregates ascending daily bars: first open, max high, min low, last close,
- * summed volume. A bucket is provisional if any of its sessions is.
- */
 export function aggregate(bars: readonly DailyBar[], interval: Interval): Candle[] {
   if (interval === '1d') return [...bars];
   const out: Candle[] = [];

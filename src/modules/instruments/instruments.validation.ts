@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-/** NEPSE symbols are upper-case and may contain digits and '/', e.g. 'NICD83/84'. */
 export const symbolSchema = z
   .string()
   .trim()

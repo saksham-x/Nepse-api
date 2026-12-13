@@ -38,12 +38,9 @@ apiRouter.use('/instruments', instrumentsRouter);
 apiRouter.use('/market-data', marketDataRouter);
 apiRouter.use('/indicators', indicatorsRouter);
 
-// Accounts and portfolios (cookie session). The admin router is mounted first so
-// /portfolios/:id/admin/* never reaches the member router's handlers.
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/me', meRouter);
 apiRouter.use('/portfolios/:portfolioId/admin', requireAuth, adminRouter);
 apiRouter.use('/portfolios/:portfolioId', requireAuth, memberRouter);
 apiRouter.use('/platform', platformRouter);
-// Admin portal console: sign-up approval, users, roles and permissions (permission-guarded).
 apiRouter.use('/admin', consoleRouter);

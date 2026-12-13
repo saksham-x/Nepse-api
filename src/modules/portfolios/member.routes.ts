@@ -104,8 +104,6 @@ export function paymentDetails(p: Portfolio) {
   };
 }
 
-// --- dashboard ---------------------------------------------------------------
-
 memberRouter.get('/', async (req, res) => {
   const ctx = pctx(req);
   const state = await currentState(ctx.portfolio.id);
@@ -127,7 +125,6 @@ memberRouter.get('/', async (req, res) => {
   });
 });
 
-/** Growth over time: daily NAV snapshots, plus the caller's own value on each date. */
 memberRouter.get('/growth', async (req, res) => {
   const ctx = pctx(req);
   const snapshots = await prisma.navSnapshot.findMany({ where: { portfolioId: ctx.portfolio.id }, orderBy: { date: 'asc' } });
@@ -149,7 +146,6 @@ memberRouter.get('/growth', async (req, res) => {
   });
 });
 
-/** Where the money is: by asset type (cash included) and, for listed securities, by sector. */
 memberRouter.get('/breakdown', async (req, res) => {
   const state = await currentState(pctx(req).portfolio.id);
   const byType = new Map<string, number>();
@@ -170,16 +166,12 @@ memberRouter.get('/breakdown', async (req, res) => {
   res.json({ data: { byAssetType: toList(byType), bySector: toList(bySector), total: num(state.totalValue) } });
 });
 
-// --- deposits ----------------------------------------------------------------
-
-/** What "Pay this month" needs: amount, due date, period and where to pay. */
 memberRouter.get('/deposit-info', async (req, res) => {
   const ctx = pctx(req);
   const membership = ownMembership(req);
   const tracker = await contributionTracker(ctx.portfolio, { membershipIds: [membership.id] });
   const cells = tracker.rows[0]?.cells ?? [];
   const outstanding = cells.filter((c) => c.outstanding > 0 && c.status !== 'PENDING');
-  // The oldest unpaid month; when everything is paid or awaiting review, the month after the last covered one (paying ahead).
   const oldest = outstanding[0];
   const lastCovered = [...cells].reverse().find((c) => c.status === 'PAID' || c.status === 'PENDING')?.period;
   const ahead = lastCovered ? nextMonth(lastCovered) : kathmanduDate().slice(0, 7);
@@ -271,8 +263,6 @@ memberRouter.get('/deposits/:depositId/receipt', async (req, res) => {
   sendReceiptPdf(res, pctx(req).portfolio, deposit.membership.user.name, deposit);
 });
 
-// --- contributions -------------------------------------------------------------
-
 memberRouter.get('/contributions', async (req, res) => {
   const ctx = pctx(req);
   const membership = ownMembership(req);
@@ -285,8 +275,6 @@ memberRouter.get('/contributions/group', async (req, res) => {
   if (!ctx.portfolio.membersSeeTracker && !isManager(req)) throw new AppError(403, ErrorCode.FORBIDDEN, "The admin hasn't shared the group tracker");
   res.json({ data: await contributionTracker(ctx.portfolio) });
 });
-
-// --- holdings ------------------------------------------------------------------
 
 memberRouter.get('/holdings', async (req, res) => {
   const state = await currentState(pctx(req).portfolio.id);
@@ -323,9 +311,6 @@ memberRouter.get('/holdings/:holdingId/documents/:docId', async (req, res) => {
   sendStored(res, doc.storagePath, doc.mime, doc.fileName);
 });
 
-// --- activity ------------------------------------------------------------------
-
-/** Read-only feed of what the group did with the money (members' own deposits are on the Deposit page). */
 memberRouter.get('/activity', async (req, res) => {
   const { before, limit } = z.object({ before: z.coerce.number().int().positive().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(req.query);
   const rows = await prisma.portfolioTransaction.findMany({
@@ -337,8 +322,6 @@ memberRouter.get('/activity', async (req, res) => {
   const page = rows.slice(0, limit);
   res.json({ data: page.map(serializeTx), meta: { hasMore: rows.length > limit, nextBefore: rows.length > limit ? page[page.length - 1]!.id : null } });
 });
-
-// --- statements ----------------------------------------------------------------
 
 memberRouter.get('/statements', async (req, res) => {
   const m = ownMembership(req);
@@ -352,8 +335,6 @@ memberRouter.get('/statements/:month', async (req, res) => {
   const statement = await buildStatement(ctx.portfolio, m.id, which);
   sendStatementPdf(res, [statement], `statement-${ctx.portfolio.id}-${which}.pdf`);
 });
-
-// --- exit ----------------------------------------------------------------------
 
 memberRouter.get('/exit', async (req, res) => {
   const ctx = pctx(req);
@@ -387,8 +368,6 @@ memberRouter.post('/exit/:exitId/cancel', async (req, res) => {
   await audit(req, { portfolioId: ctx.portfolio.id, action: 'exit.cancel', entityType: 'exit', entityId: exit.id, summary: `${req.auth!.user.name} cancelled their exit request` });
   res.json({ data: serializeExit(updated) });
 });
-
-// --- members -------------------------------------------------------------------
 
 memberRouter.get('/members', async (req, res) => {
   const ctx = pctx(req);

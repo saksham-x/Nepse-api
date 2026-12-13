@@ -1,10 +1,5 @@
 import { assertPeriod } from './sma.js';
 
-/**
- * Exponential moving average with smoothing k = 2 / (period + 1).
- * Seeded with the SMA of the first `period` defined values; earlier points are null.
- * Leading nulls in the input (e.g. an upstream warm-up) are skipped.
- */
 export function ema(values: readonly (number | null)[], period: number): (number | null)[] {
   assertPeriod(period);
   const out: (number | null)[] = new Array(values.length).fill(null);

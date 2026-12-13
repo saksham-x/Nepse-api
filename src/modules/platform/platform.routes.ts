@@ -18,8 +18,6 @@ platformRouter.use(requireAuth, requirePlatformAdmin);
 
 const search = z.object({ search: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
 
-// --- usage stats ---------------------------------------------------------------
-
 platformRouter.get('/stats', async (_req, res) => {
   const [users, suspendedUsers, portfolios, byType, activeMemberships, pendingDeposits, openReports, lastSync] = await Promise.all([
     prisma.user.count(),
@@ -31,7 +29,6 @@ platformRouter.get('/stats', async (_req, res) => {
     prisma.abuseReport.count({ where: { status: 'OPEN' } }),
     prisma.ingestionRun.findFirst({ where: { type: 'SYNC' }, orderBy: { startedAt: 'desc' } }),
   ]);
-  // AUM: each portfolio's latest snapshot (written whenever anyone views or changes it).
   const latest = await prisma.$queryRaw<{ total: string | null }[]>`
     SELECT SUM(s.total_value) AS total FROM nav_snapshots s
     JOIN (SELECT portfolio_id, MAX(date) AS d FROM nav_snapshots GROUP BY portfolio_id) m
@@ -52,8 +49,6 @@ platformRouter.get('/stats', async (_req, res) => {
     },
   });
 });
-
-// --- users ---------------------------------------------------------------------
 
 platformRouter.get('/users', async (req, res) => {
   const q = search.parse(req.query);
@@ -88,14 +83,12 @@ platformRouter.patch('/users/:userId', async (req, res) => {
   const role = roleKey ? await prisma.role.findUnique({ where: { key: roleKey } }) : null;
   await prisma.$transaction([
     prisma.user.update({ where: { id }, data: { ...body, ...(role ? { roleId: role.id } : {}) } }),
-    // Suspending signs the user out everywhere.
     ...(body.status === 'SUSPENDED' ? [prisma.session.deleteMany({ where: { userId: id } })] : []),
   ]);
   await audit(req, { action: 'platform.user_update', entityType: 'user', entityId: id, summary: `Updated ${user.email}: ${JSON.stringify(body)}` });
   res.status(204).end();
 });
 
-/** Deleting a user is refused while they administer a portfolio or hold units; suspend them instead. */
 platformRouter.delete('/users/:userId', async (req, res) => {
   const id = idOf(req.params.userId);
   if (id === auth(req).user.id) throw new AppError(409, ErrorCode.INVALID_STATE, "You can't delete your own account");
@@ -106,7 +99,6 @@ platformRouter.delete('/users/:userId', async (req, res) => {
   }
   const anyUnits = await prisma.unitEntry.count({ where: { membership: { userId: id } } });
   if (anyUnits > 0) {
-    // Their deposit and unit history belongs to the portfolios' books, so keep the row and anonymize it.
     await prisma.$transaction([
       prisma.user.update({ where: { id }, data: { email: `deleted-${id}@deleted.invalid`, name: 'Deleted user', phone: null, status: 'SUSPENDED', passwordHash: '!' } }),
       prisma.session.deleteMany({ where: { userId: id } }),
@@ -117,8 +109,6 @@ platformRouter.delete('/users/:userId', async (req, res) => {
   await audit(req, { action: 'platform.user_delete', entityType: 'user', entityId: id, summary: `Deleted ${user.email}${anyUnits ? ' (anonymized, history kept)' : ''}` });
   res.status(204).end();
 });
-
-// --- portfolios ----------------------------------------------------------------
 
 platformRouter.get('/portfolios', async (req, res) => {
   const q = search.parse(req.query);
@@ -157,7 +147,6 @@ platformRouter.patch('/portfolios/:portfolioId', async (req, res) => {
   res.status(204).end();
 });
 
-/** Permanently deletes a portfolio and its books. The audit log entries remain. */
 platformRouter.delete('/portfolios/:portfolioId', async (req, res) => {
   const id = idOf(req.params.portfolioId);
   const { confirmName } = z.object({ confirmName: z.string() }).parse(req.body ?? {});
@@ -166,15 +155,12 @@ platformRouter.delete('/portfolios/:portfolioId', async (req, res) => {
   if (confirmName !== p.name) throw new AppError(400, ErrorCode.VALIDATION_ERROR, 'Type the portfolio name exactly to confirm');
   const value = (await computeState(id)).totalValue;
   await prisma.$transaction(async (db) => {
-    // Holdings are protected by their transactions (onDelete: Restrict), so remove transactions first.
     await db.portfolioTransaction.deleteMany({ where: { portfolioId: id } });
     await db.portfolio.delete({ where: { id } });
   });
   await audit(req, { portfolioId: id, action: 'platform.portfolio_delete', entityType: 'portfolio', entityId: id, summary: `Deleted portfolio "${p.name}" (value at deletion Rs ${value.toFixed(2)})` });
   res.status(204).end();
 });
-
-// --- NEPSE price sync ----------------------------------------------------------
 
 let backgroundSync: Promise<unknown> | null = null;
 
@@ -202,7 +188,6 @@ platformRouter.get('/sync', async (_req, res) => {
   });
 });
 
-/** Starts a sync in the background; progress shows up in GET /sync. */
 platformRouter.post('/sync', async (req, res) => {
   const { symbols, force } = z.object({ symbols: z.array(symbolSchema).max(600).optional(), force: z.boolean().default(false) }).parse(req.body ?? {});
   if (backgroundSync) throw new AppError(409, ErrorCode.INVALID_STATE, 'A sync started from here is still running');
@@ -248,7 +233,6 @@ const ohlcBody = z
   .object({ open: z.number().positive(), high: z.number().positive(), low: z.number().positive(), close: z.number().positive(), volume: z.number().int().min(0).optional() })
   .refine((c) => c.low <= Math.min(c.open, c.close) && c.high >= Math.max(c.open, c.close), 'Need low ≤ open, close ≤ high');
 
-/** Fixes a bad daily candle. It becomes a manual correction (source CSV_IMPORT, final). */
 platformRouter.patch('/prices/:symbol/candles/:date', async (req, res) => {
   const symbol = symbolSchema.parse(req.params.symbol);
   const day = z.string().refine(isValidTradeDate, 'date must be YYYY-MM-DD').parse(req.params.date);
@@ -271,7 +255,6 @@ platformRouter.patch('/prices/:symbol/candles/:date', async (req, res) => {
   res.status(204).end();
 });
 
-/** Fixes the stored latest price (what portfolios use for NEPSE-priced holdings). */
 platformRouter.patch('/prices/:symbol/quote', async (req, res) => {
   const symbol = symbolSchema.parse(req.params.symbol);
   const { lastTradedPrice } = z.object({ lastTradedPrice: z.number().positive() }).parse(req.body);
@@ -281,8 +264,6 @@ platformRouter.patch('/prices/:symbol/quote', async (req, res) => {
   await audit(req, { action: 'platform.quote_fix', entityType: 'quote', entityId: symbol, summary: `Corrected ${symbol} last price ${instrument.quote.lastTradedPrice.toFixed(2)} → ${lastTradedPrice.toFixed(2)}` });
   res.status(204).end();
 });
-
-// --- abuse reports -------------------------------------------------------------
 
 platformRouter.get('/reports', async (req, res) => {
   const { status } = z.object({ status: z.enum(['OPEN', 'RESOLVED', 'DISMISSED']).optional() }).parse(req.query);
@@ -323,8 +304,6 @@ platformRouter.patch('/reports/:reportId', async (req, res) => {
   await audit(req, { portfolioId: report.portfolioId, action: 'platform.report', entityType: 'report', entityId: id, summary: `Marked report #${id} ${body.status.toLowerCase()}${body.resolutionNote ? `: ${body.resolutionNote}` : ''}` });
   res.status(204).end();
 });
-
-// --- global audit log ----------------------------------------------------------
 
 platformRouter.get('/audit', async (req, res) => {
   const q = z.object({ before: z.string().regex(/^\d+$/).optional(), limit: z.coerce.number().int().min(1).max(200).default(50), portfolioId: z.coerce.number().int().optional(), action: z.string().max(60).optional() }).parse(req.query);

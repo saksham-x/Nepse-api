@@ -45,8 +45,6 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD');
 const note = z.string().trim().min(3, 'A note is required').max(500);
 const money = z.number().finite().min(-1e12).max(1e12);
 
-// --- dashboard -----------------------------------------------------------------
-
 adminRouter.get('/dashboard', async (req, res) => {
   const ctx = pctx(req);
   const state = await currentState(ctx.portfolio.id);
@@ -75,8 +73,6 @@ adminRouter.get('/dashboard', async (req, res) => {
     },
   });
 });
-
-// --- members -------------------------------------------------------------------
 
 adminRouter.get('/members', async (req, res) => {
   const ctx = pctx(req);
@@ -142,7 +138,6 @@ adminRouter.post('/invitations', adminOnly, async (req, res) => {
   const ctx = pctx(req);
   const body = z.object({ email: z.string().trim().toLowerCase().email(), role: z.enum(['ADMIN', 'LEADER', 'MEMBER']).default('MEMBER') }).parse(req.body);
   if (ctx.portfolio.type === 'SOLO') throw new AppError(409, ErrorCode.INVALID_STATE, 'Solo portfolios have only one member. Change the type in Settings first.');
-  // Managers invite investors. Bringing someone in as co-manager or leader is a role decision.
   if (body.role !== 'MEMBER' && !can(req, PERMISSIONS.GROUPS_ASSIGN_ROLES)) {
     throw new AppError(403, ErrorCode.FORBIDDEN, 'You can invite people as members only. An admin sets group roles.', { permission: PERMISSIONS.GROUPS_ASSIGN_ROLES });
   }
@@ -165,7 +160,6 @@ adminRouter.post('/invitations', adminOnly, async (req, res) => {
   res.status(201).json({ data: { id: inv.id, email: inv.email, role: inv.role, createdAt: inv.createdAt.toISOString(), userExists: !!user } });
 });
 
-/** Sends the invitation email again (e.g. it went to spam or SMTP was set up later). */
 adminRouter.post('/invitations/:invitationId/resend', adminOnly, async (req, res) => {
   const ctx = pctx(req);
   const inv = await prisma.invitation.findFirst({ where: { id: idOf(req.params.invitationId), portfolioId: ctx.portfolio.id, status: 'PENDING' } });
@@ -198,7 +192,6 @@ async function assertAnotherAdmin(portfolioId: number, membershipId: number) {
   if (admins === 0) throw new AppError(409, ErrorCode.INVALID_STATE, 'A portfolio needs at least one admin');
 }
 
-/** Changing someone's role inside a group. Also reachable for any group at PATCH /admin/groups/:id/members/:membershipId. */
 export async function setMemberRole(req: import('express').Request, portfolioId: number, membershipId: number, role: 'ADMIN' | 'LEADER' | 'MEMBER') {
   const m = await activeMember(portfolioId, membershipId);
   if (m.role === role) return;
@@ -215,7 +208,6 @@ adminRouter.patch('/members/:membershipId', adminOnly, requirePermission(PERMISS
   res.status(204).end();
 });
 
-/** Removing is for members with no units. Members who hold units leave through an exit, which pays them out. */
 adminRouter.delete('/members/:membershipId', adminOnly, async (req, res) => {
   const ctx = pctx(req);
   const m = await activeMember(ctx.portfolio.id, idOf(req.params.membershipId));
@@ -229,8 +221,6 @@ adminRouter.delete('/members/:membershipId', adminOnly, async (req, res) => {
   await audit(req, { portfolioId: ctx.portfolio.id, action: 'member.remove', entityType: 'membership', entityId: m.id, summary: `Removed ${m.user.name}` });
   res.status(204).end();
 });
-
-// --- deposits ------------------------------------------------------------------
 
 adminRouter.get('/deposits', async (req, res) => {
   const ctx = pctx(req);
@@ -271,8 +261,6 @@ adminRouter.post('/deposits/manual', async (req, res) => {
   res.status(201).json({ data: serializeDeposit(d) });
 });
 
-// --- contribution tracker --------------------------------------------------------
-
 adminRouter.get('/tracker', async (req, res) => {
   const q = z.object({ from: month.optional(), to: month.optional() }).parse(req.query);
   res.json({ data: await contributionTracker(pctx(req).portfolio, q) });
@@ -282,8 +270,6 @@ adminRouter.post('/reminders', async (req, res) => {
   const { membershipIds } = z.object({ membershipIds: z.array(z.number().int().positive()).min(1).max(500) }).parse(req.body);
   res.json({ data: await sendReminders(req, pctx(req).portfolio, membershipIds) });
 });
-
-// --- holdings ------------------------------------------------------------------
 
 const ASSET_TYPES = ['STOCK', 'MUTUAL_FUND', 'BOND', 'FIXED_DEPOSIT', 'GOLD', 'REAL_ESTATE', 'CRYPTO', 'OTHER'] as const;
 const holdingBody = z.object({
@@ -356,7 +342,6 @@ adminRouter.patch('/holdings/:holdingId', adminOnly, async (req, res) => {
   res.status(204).end();
 });
 
-/** Manual price update. Leaders may do this too. */
 adminRouter.post('/holdings/:holdingId/price', async (req, res) => {
   const ctx = pctx(req);
   const { price } = z.object({ price: z.number().min(0).max(1e12) }).parse(req.body);
@@ -368,10 +353,6 @@ adminRouter.post('/holdings/:holdingId/price', async (req, res) => {
   res.status(204).end();
 });
 
-/**
- * NEPSE auto-sync: optionally refetches the portfolio's symbols from NEPSE
- * (`refresh: true`), then copies the stored quotes into NEPSE-priced holdings.
- */
 adminRouter.post('/holdings/sync-prices', async (req, res) => {
   const ctx = pctx(req);
   const { refresh } = z.object({ refresh: z.boolean().default(false) }).parse(req.body ?? {});
@@ -421,8 +402,6 @@ adminRouter.delete('/holdings/:holdingId/documents/:docId', adminOnly, async (re
   res.status(204).end();
 });
 
-// --- transactions --------------------------------------------------------------
-
 const txBody = z.object({
   type: z.enum(MANUAL_TYPES),
   date,
@@ -466,8 +445,6 @@ adminRouter.post('/transactions/:txId/reverse', adminOnly, async (req, res) => {
   const tx = await reverseTransaction(req, pctx(req).portfolio, idOf(req.params.txId), n);
   res.json({ data: serializeTx(tx) });
 });
-
-// --- cash ----------------------------------------------------------------------
 
 const accountBody = z.object({
   name: z.string().trim().min(1).max(120),
@@ -551,10 +528,6 @@ adminRouter.delete('/cash/accounts/:accountId', adminOnly, async (req, res) => {
   res.status(204).end();
 });
 
-/**
- * Reconciliation: records book cash against the accounts' reported balances.
- * With `postAdjustment`, an ADJUSTMENT transaction brings book cash in line.
- */
 adminRouter.post('/cash/reconcile', adminOnly, async (req, res) => {
   const ctx = pctx(req);
   const { note: n, postAdjustment } = z.object({ note, postAdjustment: z.boolean().default(false) }).parse(req.body);
@@ -587,8 +560,6 @@ adminRouter.post('/cash/reconcile', adminOnly, async (req, res) => {
   res.status(201).json({ data: { id: rec.id, difference: num(rec.difference), adjustmentTxId: rec.adjustmentTxId } });
 });
 
-// --- exits ---------------------------------------------------------------------
-
 adminRouter.get('/exits', adminOnly, async (req, res) => {
   const ctx = pctx(req);
   const state = await currentState(ctx.portfolio.id);
@@ -615,8 +586,6 @@ adminRouter.post('/exits/:exitId/paid', adminOnly, async (req, res) => {
   res.json({ data: serializeExit(await markExitPaid(req, pctx(req).portfolio, idOf(req.params.exitId), reference || undefined)) });
 });
 
-// --- reports -------------------------------------------------------------------
-
 adminRouter.get('/reports/statement', async (req, res) => {
   const ctx = pctx(req);
   const q = z.object({ month, membershipId: z.coerce.number().int().positive().optional(), format: z.enum(['pdf', 'xlsx']).default('pdf') }).parse(req.query);
@@ -632,8 +601,6 @@ adminRouter.get('/reports/statement', async (req, res) => {
   if (q.format === 'xlsx') await sendStatementsXlsx(res, statements, `${base}.xlsx`);
   else sendStatementPdf(res, statements, `${base}.pdf`);
 });
-
-// --- settings ------------------------------------------------------------------
 
 const settingsBody = z.object({
   name: z.string().trim().min(2).max(120),
@@ -683,8 +650,6 @@ adminRouter.patch('/settings', adminOnly, async (req, res) => {
   await audit(req, { portfolioId: ctx.portfolio.id, action: 'portfolio.settings', entityType: 'portfolio', entityId: ctx.portfolio.id, summary: `Changed settings: ${Object.keys(b).join(', ')}`, data: { changes: JSON.parse(JSON.stringify(b)) } });
   res.json({ data: { ...portfolioInfo(updated), paymentDetails: paymentDetails(updated) } });
 });
-
-// --- audit log -----------------------------------------------------------------
 
 adminRouter.get('/audit', adminOnly, async (req, res) => {
   const ctx = pctx(req);

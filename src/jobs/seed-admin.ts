@@ -1,17 +1,3 @@
-/**
- * Seeds roles, permissions and the first admin account. Safe to run again.
- *
- *   npm run db:seed:admin
- *   npm run db:seed:admin -- --reset-password     # also resets the admin's password
- *
- * 1. Writes the built-in permissions and the admin, manager and user roles.
- * 2. Gives existing accounts without a role one: platform admins get admin,
- *    everyone else gets user.
- * 3. Creates (or promotes) the admin account below, active and with the admin role.
- *
- * The account comes from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD / SEED_ADMIN_NAME
- * when set. Change the password after the first login.
- */
 import { parseArgs } from 'node:util';
 import { logger } from '../config/logger.js';
 import { prisma } from '../config/prisma.js';
@@ -33,7 +19,6 @@ async function main(): Promise<void> {
   const userRole = roles.find((r) => r.key === SYSTEM_ROLES.USER)!;
   logger.info('roles and permissions synced');
 
-  // Accounts from before roles existed.
   const promoted = await prisma.user.updateMany({ where: { roleId: null, platformRole: 'PLATFORM_ADMIN' }, data: { roleId: adminRole.id } });
   const defaulted = await prisma.user.updateMany({ where: { roleId: null, status: { in: ['ACTIVE', 'SUSPENDED'] } }, data: { roleId: userRole.id } });
   if (promoted.count || defaulted.count) logger.info({ admins: promoted.count, users: defaulted.count }, 'gave existing accounts a role');

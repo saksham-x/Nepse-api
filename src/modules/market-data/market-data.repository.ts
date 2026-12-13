@@ -3,10 +3,6 @@ import { bigintToNumber, decimalToNumber } from '../../common/utils/serialize.js
 import { tradeDateFromDb, tradeDateToDb } from '../../common/utils/time.js';
 import type { DailyBar } from './market-data.types.js';
 
-/**
- * Daily bars in [fromInclusive, beforeExclusive), newest first, at most `take`.
- * Uses the (instrument_id, trade_date) unique index.
- */
 export async function findDailyBarsDesc(params: {
   instrumentId: number;
   fromInclusive?: string;

@@ -1,8 +1,3 @@
-/**
- * Symbol -> nepalstock.com.np security id, carried over unchanged from the
- * original all.js (573 entries, last updated 2024-06-12). Seeded into the
- * instruments table by `npm run db:seed`. Update it when NEPSE lists new securities.
- */
 export const NEPSE_SECURITIES: Readonly<Record<string, number>> = {
   'USHL': 9192,
   'ACLBSL': 2790,

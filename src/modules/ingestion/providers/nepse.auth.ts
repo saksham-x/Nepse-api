@@ -1,23 +1,10 @@
-/**
- * Port of the original `algorithms.js` / `generateNewToken` / `dummyId` logic.
- *
- * The original cdx/rdx/bdx/ndx/mdx functions were decompiled WebAssembly. Every
- * one of them reads only its second argument, which is `salt2` at every call
- * site, and uses its units/tens/hundreds digits to index a lookup table (the
- * original `dataSegment`, read at 4-byte strides). This file computes the same
- * values directly; tests/unit/nepse-auth.test.ts checks equivalence against
- * the original code over a wide salt range.
- */
-
 import { ProviderError } from './provider-error.js';
 
-/** dataSegment[i * 4] from the original algorithms.js. */
 const DIGIT_TABLE = [
   5, 8, 4, 7, 9, 4, 6, 9, 5, 5, 6, 5, 3, 5, 4, 4, 9, 6, 6, 8,
   8, 6, 8, 6, 5, 8, 4, 9, 5, 9, 8, 5, 3, 4, 7, 7, 4, 7, 3, 9,
 ] as const;
 
-/** `dummyData` from the original nepse.js. Indexed by the market-open `id`. */
 const PAYLOAD_TABLE = [
   147, 117, 239, 143, 157, 312, 161, 612, 512, 804,
   411, 527, 170, 511, 421, 667, 764, 621, 301, 106,
@@ -39,7 +26,6 @@ export interface ProveSalts {
   salt5: number;
 }
 
-/** The five character positions removed from the access token, ascending. */
 export function tokenCutPositions(salt2: number): [number, number, number, number, number] {
   if (!Number.isSafeInteger(salt2) || salt2 < 0) {
     throw new ProviderError('invalid_response', 'salt2 must be a non-negative integer');
@@ -50,15 +36,14 @@ export function tokenCutPositions(salt2: number): [number, number, number, numbe
   const lookup = DIGIT_TABLE[units + tens + hundreds] as number;
 
   return [
-    lookup + 22, // cdx
-    hundreds + tens + lookup + 32, // rdx
-    hundreds + tens + lookup + 60, // bdx
-    tens + lookup + 88, // ndx
-    hundreds + lookup + 110, // mdx
+    lookup + 22,
+    hundreds + tens + lookup + 32,
+    hundreds + tens + lookup + 60,
+    tens + lookup + 88,
+    hundreds + lookup + 110,
   ];
 }
 
-/** Builds the value sent as `Authorization: Salter <key>`. */
 export function generateAuthorizationKey(accessToken: string, salts: ProveSalts): string {
   const cuts = tokenCutPositions(salts.salt2);
   const last = cuts[4];
@@ -74,10 +59,6 @@ export function generateAuthorizationKey(accessToken: string, salts: ProveSalts)
   return key + accessToken.slice(start);
 }
 
-/**
- * Body id for POST /api/nots/security/{id}. `dayOfMonth` is the Kathmandu day
- * (the original used the host machine's local day; see README).
- */
 export function securityPayloadId(marketOpenId: number, dayOfMonth: number): number {
   const base = PAYLOAD_TABLE[marketOpenId];
   if (!Number.isInteger(marketOpenId) || base === undefined) {
@@ -89,11 +70,6 @@ export function securityPayloadId(marketOpenId: number, dayOfMonth: number): num
   return base + marketOpenId + 2 * dayOfMonth;
 }
 
-/**
- * Body id for the graph endpoints (POST /api/nots/graph/...). The NEPSE site
- * salts the security payload id further for these; this follows the widely
- * used NepseUnofficialApi port and has not been checked against a live server.
- */
 export function graphPayloadId(scripPayloadId: number, salts: ProveSalts, dayOfMonth: number): number {
   const low = scripPayloadId % 10 < 5;
   const multiplier = low ? salts.salt4 : salts.salt2;

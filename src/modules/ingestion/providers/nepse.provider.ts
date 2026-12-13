@@ -35,19 +35,6 @@ interface Session {
 
 export const NEPSE_SOURCE = 'nepalstock.com.np';
 
-/**
- * Client for the unofficial nepalstock.com.np web API:
- *
- *   GET  /api/authenticate/prove           -> accessToken + salts
- *   GET  /api/nots/nepse-data/market-open  -> market status + payload id seed
- *   POST /api/nots/security/{securityId}   -> security detail + daily trade snapshot
- *   POST /api/nots/market/graphdata/{id}   -> last year of daily candles for one security
- *   GET  /api/nots/nepse-index             -> summary of every index
- *   POST /api/nots/graph/index/{indexId}   -> intraday index points (best effort)
- *
- * A "session" (Authorization header + payload id) is created once and reused
- * for `sessionTtlMs`, instead of re-authenticating for every symbol.
- */
 export class NepseProvider {
   private readonly fetchImpl: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -64,12 +51,10 @@ export class NepseProvider {
     this.log = (options.logger ?? rootLogger).child({ provider: 'nepse' });
   }
 
-  /** Current market status (from the shared session; refreshed when the session expires). */
   async getMarketStatus(): Promise<MarketStatus> {
     return (await this.getSession()).marketStatus;
   }
 
-  /** Raw security detail. Validation/mapping happens in nepse.mapper.ts. */
   getSecurityDetail(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     return this.withSession((session) =>
       this.request(`/api/nots/security/${securityId}`, {
@@ -80,7 +65,6 @@ export class NepseProvider {
     );
   }
 
-  /** Raw daily history (about a year of sessions, oldest first). Mapping happens in nepse.mapper.ts. */
   getSecurityHistory(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     return this.withSession((session) =>
       this.request(`/api/nots/market/graphdata/${securityId}`, {
@@ -91,7 +75,6 @@ export class NepseProvider {
     );
   }
 
-  /** Raw summary of every NEPSE index (current value, change, day range). */
   getIndexSummary(): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     return this.withSession((session) =>
       this.request('/api/nots/nepse-index', {
@@ -100,7 +83,6 @@ export class NepseProvider {
     );
   }
 
-  /** Raw intraday points for one index (58 = NEPSE Index) for the current or last session. */
   getIndexGraph(indexId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     return this.withSession((session) =>
       this.request(`/api/nots/graph/index/${indexId}`, {
@@ -111,7 +93,6 @@ export class NepseProvider {
     );
   }
 
-  /** Runs an authenticated request, re-authenticating once if the token is rejected. */
   private async withSession(fn: (session: Session) => Promise<unknown>): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     for (let attempt = 0; ; attempt++) {
       const session = await this.getSession();
@@ -119,7 +100,6 @@ export class NepseProvider {
         const data = await fn(session);
         return { data, marketStatus: session.marketStatus };
       } catch (err) {
-        // A rejected token usually means the session expired early: re-authenticate once.
         if (err instanceof ProviderError && err.kind === 'unauthorized' && attempt === 0) {
           this.invalidateSession(session);
           continue;
@@ -137,7 +117,6 @@ export class NepseProvider {
     if (this.session && this.now().getTime() - this.session.createdAt < this.options.sessionTtlMs) {
       return this.session;
     }
-    // Concurrent callers share a single in-flight authentication.
     this.sessionPromise ??= this.createSession().finally(() => {
       this.sessionPromise = null;
     });
@@ -182,7 +161,6 @@ export class NepseProvider {
     return result.data;
   }
 
-  /** One logical request with timeout, bounded retries, backoff and Retry-After handling. */
   private async request(path: string, init: RequestInit = {}): Promise<unknown> {
     const url = new URL(path, this.options.baseUrl).toString();
     let lastError: ProviderError | undefined;
@@ -226,7 +204,6 @@ export class NepseProvider {
     }
 
     if (!res.ok) {
-      // Drain the body so the connection can be reused; its content is not logged.
       await res.arrayBuffer().catch(() => undefined);
       const status = res.status;
       if (status === 401 || status === 403) throw new ProviderError('unauthorized', `${path}: HTTP ${status}`, { path, status });
@@ -250,7 +227,6 @@ export class NepseProvider {
     return Math.min(exp + jitter, this.options.maxRetryDelayMs);
   }
 
-  /** Spaces request starts at least `minIntervalMs` apart across all concurrent callers. */
   private async throttle(): Promise<void> {
     const now = Date.now();
     const startAt = Math.max(now, this.nextRequestAt);
@@ -259,7 +235,6 @@ export class NepseProvider {
   }
 }
 
-/** Parses a Retry-After header (delta-seconds or HTTP-date) into milliseconds. */
 export function parseRetryAfter(value: string | null, now: Date): number | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();

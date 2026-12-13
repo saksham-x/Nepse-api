@@ -1,13 +1,3 @@
-/**
- * Imports historical daily candles from a CSV file.
- *
- *   npm run backfill -- --file data/history.csv
- *   npm run backfill -- --file data/history.csv --symbols NABIL --from 2023-01-01 --to 2023-12-31
- *   npm run backfill -- --file data/history.csv --dry-run
- *   npm run backfill -- --file data/history.csv --overwrite   # replace differing stored candles
- *
- * Required columns: symbol, date (YYYY-MM-DD), open, high, low, close, volume. Optional: trades.
- */
 import { parseArgs } from 'node:util';
 import { isValidTradeDate } from '../common/utils/time.js';
 import { getIngestionService } from '../modules/ingestion/ingestion.service.js';

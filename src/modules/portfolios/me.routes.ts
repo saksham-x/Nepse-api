@@ -26,7 +26,6 @@ const serializeNotification = (n: { id: number; type: string; portfolioId: numbe
   createdAt: n.createdAt.toISOString(),
 });
 
-/** Member home: one card per portfolio, net worth, and alerts. */
 meRouter.get('/home', async (req, res) => {
   const { user } = auth(req);
   const memberships = await prisma.membership.findMany({ where: { userId: user.id, status: 'ACTIVE' }, include: { portfolio: true }, orderBy: { joinedAt: 'asc' } });
@@ -125,8 +124,6 @@ const createPortfolioSchema = z.object({
   startMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
 });
 
-/** Anyone signed in can start a portfolio and becomes its admin. */
-/** Creating a group needs groups.create (the manager and admin roles have it). The creator becomes its admin. */
 meRouter.post('/portfolios', requirePermission(PERMISSIONS.GROUPS_CREATE), async (req, res) => {
   const { user } = auth(req);
   const body = createPortfolioSchema.parse(req.body);
@@ -149,7 +146,6 @@ meRouter.post('/portfolios', requirePermission(PERMISSIONS.GROUPS_CREATE), async
   res.status(201).json({ data: { id: portfolio.id, name: portfolio.name, type: portfolio.type } });
 });
 
-/** Report abuse to the platform admins, optionally about a portfolio or a user. */
 meRouter.post('/reports', async (req, res) => {
   const { user } = auth(req);
   const body = z

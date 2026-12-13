@@ -11,8 +11,8 @@ describe('checkCandle', () => {
   });
 
   it.each([
-    [{ high: 10.5 }, 'OHLC_INCONSISTENT'], // high below close
-    [{ low: 10.5 }, 'OHLC_INCONSISTENT'], // low above open
+    [{ high: 10.5 }, 'OHLC_INCONSISTENT'],
+    [{ low: 10.5 }, 'OHLC_INCONSISTENT'],
     [{ open: 0 }, 'INVALID_PRICES'],
     [{ close: null }, 'INVALID_PRICES'],
     [{ volume: -1 }, 'INVALID_VOLUME'],

@@ -7,18 +7,6 @@ import { auth } from '../auth/auth.middleware.js';
 import { adminSessionActive } from '../auth/session.js';
 import { PERMISSIONS } from '../rbac/permissions.js';
 
-/**
- * Roles, from most to least access:
- * - ADMIN: everything in the admin portal.
- * - LEADER: sees the admin portal; reviews deposits, records cash deposits,
- *   sends reminders and updates prices. Cannot manage members, record
- *   transactions, touch cash, decide exits or change settings.
- * - MEMBER: the member area only.
- *
- * A platform admin with an active admin session, or anyone whose role has
- * groups.view_all, can read any portfolio (as if ADMIN) but never change it:
- * the support "view as admin" mode.
- */
 export interface PortfolioContext {
   portfolio: Portfolio;
   membership: Membership | null;
@@ -57,7 +45,6 @@ export function portfolioAccess(minRole: MemberRole): RequestHandler {
       ctx = { portfolio, membership: active, role: 'ADMIN', readOnly: true };
     }
     if (!ctx) {
-      // Don't reveal whether a portfolio the user can't see exists.
       return next(active ? new AppError(403, ErrorCode.FORBIDDEN, `This needs the ${minRole.toLowerCase()} role`) : AppError.notFound(ErrorCode.NOT_FOUND, 'Portfolio not found'));
     }
     if (!SAFE.has(req.method)) {
@@ -74,7 +61,6 @@ export function pctx(req: Request): PortfolioContext {
   return req.portfolioCtx;
 }
 
-/** The caller's own active membership; platform viewers without one are refused. */
 export function ownMembership(req: Request): Membership {
   const m = pctx(req).membership;
   if (!m) throw new AppError(403, ErrorCode.FORBIDDEN, 'Only members of this portfolio can do this');

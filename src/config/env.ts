@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
 
-// Load ./.env if present. Variables already set in the environment take precedence.
 if (process.env.NODE_ENV !== 'test' && existsSync('.env')) process.loadEnvFile('.env');
 
 const bool = z
@@ -48,16 +47,12 @@ const envSchema = z.object({
   SYNC_SYMBOLS: csv.transform((list) => list.map((s) => s.toUpperCase())),
   SYNC_MAX_CONSECUTIVE_FAILURES: int(10, 1),
   SYNC_INTERVAL_MINUTES: int(0),
-  /** Cron expressions for the in-process sync scheduler, separated by ';'. Empty = off. */
   SYNC_CRON: z
     .string()
     .default('')
     .transform((v) => v.split(';').map((s) => s.trim()).filter(Boolean)),
-  /** Timezone SYNC_CRON is read in (NEPSE trades in Nepal time). */
   SYNC_CRON_TZ: z.string().default('Asia/Kathmandu'),
-  /** Run one sync as soon as the API starts (only when SYNC_CRON is set). */
   SYNC_ON_STARTUP: bool,
-  /** How long a sync's lock outlives a process that died mid-run. Renewed every TTL/3 while the run is alive. */
   INGESTION_LOCK_TTL_SECONDS: int(120, 30),
 
   QUOTE_MAX_AGE_SECONDS: int(300, 1),
@@ -70,27 +65,20 @@ const envSchema = z.object({
   LIVE_MAX_SYMBOLS: int(100, 1),
   LIVE_MAX_SYMBOLS_PER_CLIENT: int(20, 1),
 
-  /** Lifetime of a login session. */
   SESSION_TTL_DAYS: int(30, 1),
-  /** How long "Sign in as admin" lasts before the password is asked again. */
   ADMIN_SESSION_MINUTES: int(60, 5),
-  /** Emails that become platform admins when they register or log in. */
   PLATFORM_ADMIN_EMAILS: csv.transform((list) => list.map((s) => s.toLowerCase())),
   AUTH_RATE_LIMIT_MAX: int(20, 1),
-  /** Where deposit screenshots and holding documents are stored. */
   UPLOAD_DIR: z.string().default('uploads'),
   UPLOAD_MAX_MB: int(5, 1).pipe(z.number().max(50)),
 
-  /** Outgoing email. With SMTP_HOST empty, emails are logged and saved to MAIL_OUTBOX_DIR instead of sent. */
   SMTP_HOST: z.string().trim().default(''),
   SMTP_PORT: int(587, 1),
-  /** true for port 465 (TLS from the start); false uses STARTTLS on 587. */
   SMTP_SECURE: bool,
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
   MAIL_FROM: z.string().default('NEPSE Portfolio <no-reply@localhost>'),
   MAIL_OUTBOX_DIR: z.string().default('mail-outbox'),
-  /** Public addresses used in email links. */
   MEMBER_APP_URL: z.url().default('http://localhost:5173').transform((v) => v.replace(/\/+$/, '')),
   ADMIN_APP_URL: z.url().default('http://localhost:5174').transform((v) => v.replace(/\/+$/, '')),
 });
@@ -100,7 +88,6 @@ export type Env = z.infer<typeof envSchema>;
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const result = envSchema.safeParse(source);
   if (!result.success) {
-    // Only variable names and messages are printed, never values (they may be secrets).
     const problems = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }

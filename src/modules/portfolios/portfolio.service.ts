@@ -8,7 +8,6 @@ type Db = Prisma.TransactionClient;
 export const num = (d: Decimal) => Number(d.toFixed(4));
 export const num6 = (d: Decimal) => Number(d.toFixed(6));
 
-/** Serializes writes that depend on NAV (deposits, exits, trades) for one portfolio. */
 export async function lockPortfolio(db: Db, portfolioId: number): Promise<void> {
   await db.$queryRaw`SELECT id FROM portfolios WHERE id = ${portfolioId} FOR UPDATE`;
 }
@@ -46,7 +45,6 @@ export interface PortfolioState {
   unitsByMembership: Map<number, Decimal>;
 }
 
-/** Everything derived about a portfolio right now. `extraTx` lets callers test a change before saving it. */
 export async function computeState(portfolioId: number, db: Db = prisma, extraTx: LedgerTx[] = [], excludeTxId?: number): Promise<PortfolioState> {
   const [portfolio, txs, holdings, units] = await Promise.all([
     db.portfolio.findUniqueOrThrow({ where: { id: portfolioId } }),
@@ -120,7 +118,6 @@ export function memberNumbers(s: PortfolioState, membershipId: number, contribut
   };
 }
 
-/** Approved deposit totals and paid-out exits per membership. */
 export async function capitalByMembership(portfolioId: number, db: Db = prisma) {
   const [deposits, exits] = await Promise.all([
     db.deposit.groupBy({ by: ['membershipId'], where: { portfolioId, status: 'APPROVED' }, _sum: { amount: true } }),
@@ -132,10 +129,6 @@ export async function capitalByMembership(portfolioId: number, db: Db = prisma) 
   };
 }
 
-/**
- * NEPSE auto-sync: copies the stored quote (kept fresh by `npm run sync` or the
- * live feed) into holdings priced from NEPSE, when the quote is newer.
- */
 export async function applyNepsePrices(portfolioId: number, db: Db = prisma): Promise<number> {
   const holdings = await db.holding.findMany({ where: { portfolioId, priceSource: 'NEPSE', symbol: { not: null } } });
   if (holdings.length === 0) return 0;
@@ -154,7 +147,6 @@ export async function applyNepsePrices(portfolioId: number, db: Db = prisma): Pr
   return updated;
 }
 
-/** Upserts today's NAV snapshot (used by the growth chart and statements). */
 export async function recordSnapshot(s: PortfolioState, db: Db = prisma): Promise<void> {
   const date = tradeDateToDb(kathmanduDate());
   const values = {
@@ -171,7 +163,6 @@ export async function recordSnapshot(s: PortfolioState, db: Db = prisma): Promis
   });
 }
 
-/** Fresh prices, current state and today's snapshot: what every dashboard read starts with. */
 export async function currentState(portfolioId: number): Promise<PortfolioState> {
   await applyNepsePrices(portfolioId);
   const state = await computeState(portfolioId);

@@ -4,7 +4,6 @@ export function findBySymbol(symbol: string) {
   return prisma.instrument.findUnique({ where: { symbol } });
 }
 
-/** Case-insensitive (MySQL default collation) match on symbol prefix or name substring. */
 export function search(term: string | undefined, take: number) {
   return prisma.instrument.findMany({
     where: {
@@ -12,7 +11,6 @@ export function search(term: string | undefined, take: number) {
       ...(term ? { OR: [{ symbol: { startsWith: term } }, { name: { contains: term } }] } : {}),
     },
     orderBy: { symbol: 'asc' },
-    // Over-fetch so exact/prefix symbol matches can be ranked first in the service.
     take: term ? Math.min(take * 5, 250) : take,
   });
 }

@@ -6,7 +6,6 @@ import { prisma } from '../../config/prisma.js';
 import { accessOf, roleInclude, type Access, type UserWithRole } from '../rbac/rbac.js';
 
 export const SESSION_COOKIE = 'nepse_sid';
-/** lastSeenAt is refreshed at most this often, to avoid a write per request. */
 const TOUCH_INTERVAL_MS = 5 * 60_000;
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -44,7 +43,6 @@ export async function createSession(req: Request, res: Response, userId: number)
   return session;
 }
 
-/** Resolves the session cookie to an active user, or null. Expired sessions are deleted. */
 export async function resolveSession(req: Request): Promise<AuthContext | null> {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;

@@ -33,7 +33,7 @@ function setup(security: Handler, overrides: Partial<ConstructorParameters<typeo
     sessionTtlMs: 60_000,
     fetchImpl,
     sleep,
-    now: () => new Date('2024-06-12T10:00:00Z'), // day 12 in Kathmandu
+    now: () => new Date('2024-06-12T10:00:00Z'),
     ...overrides,
   });
   return { provider, calls, sleep };
@@ -54,7 +54,6 @@ describe('NepseProvider', () => {
     const call = calls.find((c) => c.path === '/api/nots/security/397')!;
     expect(call.init.method).toBe('POST');
     expect((call.init.headers as Record<string, string>).Authorization).toBe(`Salter ${'x'.repeat(245)}`);
-    // dummyData[5] = 312; 312 + 5 + 2 * 12
     expect(JSON.parse(call.init.body as string)).toEqual({ id: 341 });
   });
 

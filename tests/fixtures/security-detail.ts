@@ -1,7 +1,3 @@
-/**
- * Representative POST /api/nots/security/{id} payload, limited to the fields
- * the mapper reads plus a few it ignores. Not a captured live response.
- */
 export function securityDetail(overrides: {
   trade?: Record<string, unknown> | null;
   security?: Record<string, unknown> | null;

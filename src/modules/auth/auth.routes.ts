@@ -28,7 +28,6 @@ const authLimiter = rateLimit({
 const email = z.string().trim().toLowerCase().email().max(255);
 const password = z.string().min(8, 'Password must be at least 8 characters').max(200);
 
-/** Nepal mobile/landline or international: digits, spaces, dashes, an optional leading +. */
 const phone = z
   .string()
   .trim()
@@ -49,10 +48,6 @@ const profileSchema = z.object({
 });
 const passwordChangeSchema = z.object({ currentPassword: z.string().min(1).max(200), newPassword: password });
 
-/**
- * Emails listed in PLATFORM_ADMIN_EMAILS are approved and given the admin role
- * when they register or log in, so a fresh install always has a way in.
- */
 async function applyBootstrapRole(user: UserWithRole): Promise<UserWithRole> {
   if (!env.PLATFORM_ADMIN_EMAILS.includes(user.email)) return user;
   if (user.platformRole === 'PLATFORM_ADMIN' && user.role?.key === SYSTEM_ROLES.ADMIN && user.status === 'ACTIVE') return user;
@@ -103,11 +98,6 @@ async function respondWithMe(req: Request, res: import('express').Response, stat
   res.status(status).json({ data: await currentUserDto(ctx.user, ctx.session) });
 }
 
-/**
- * Sign-up. The account starts PENDING: no session is created and the person
- * can't log in until someone with users.approve approves it and assigns a role.
- * The response says which happened so the site can show the right screen.
- */
 authRouter.post('/register', authLimiter, async (req, res) => {
   const body = registerSchema.parse(req.body);
   if (await prisma.user.findUnique({ where: { email: body.email } })) {
@@ -125,7 +115,6 @@ authRouter.post('/register', authLimiter, async (req, res) => {
     res.status(201).json({ data: { pending: false, user: await currentUserDto(user, session) } });
     return;
   }
-  // Tell everyone who can approve sign-ups.
   const approvers = await prisma.user.findMany({
     where: { status: 'ACTIVE', role: { OR: [{ key: SYSTEM_ROLES.ADMIN }, { permissions: { some: { permission: { key: PERMISSIONS.USERS_APPROVE } } } }] } },
     select: { id: true, email: true },
@@ -160,7 +149,6 @@ authRouter.post('/logout', async (req, res) => {
   res.status(204).end();
 });
 
-/** Like GET /me, but answers `null` instead of 401 when signed out, so public pages can ask without an error. */
 authRouter.get('/session', async (req, res) => {
   const ctx = await resolveSession(req);
   res.json({ data: ctx ? await currentUserDto(ctx.user, ctx.session) : null });
@@ -192,14 +180,12 @@ authRouter.post('/me/password', requireAuth, authLimiter, async (req, res) => {
   }
   await prisma.$transaction([
     prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(body.newPassword) } }),
-    // Changing the password signs out every other device.
     prisma.session.deleteMany({ where: { userId: user.id, id: { not: session.id } } }),
   ]);
   await audit(req, { action: 'user.password_change', entityType: 'user', entityId: user.id, summary: `${user.name} changed their password` });
   res.status(204).end();
 });
 
-/** "Sign in as admin": platform admins re-enter their password to unlock /platform routes for a while. */
 authRouter.post('/admin-session', requireAuth, authLimiter, async (req, res) => {
   const { user, session } = auth(req);
   const { password: pw } = z.object({ password: z.string().min(1).max(200) }).parse(req.body);

@@ -1,13 +1,3 @@
-/**
- * Pure portfolio accounting. Nothing here touches the database.
- *
- * - Cash and holdings are never stored as running balances: they are derived by
- *   replaying the portfolio's ACTIVE transactions in date order. Editing or
- *   reversing a transaction therefore can't leave balances out of step.
- * - Units work like a mutual fund. NAV per unit = (cash + market value) / units.
- *   An approved deposit buys units at the NAV just before the deposit, so it
- *   neither dilutes nor benefits existing members.
- */
 import { Prisma, type TransactionType } from '@prisma/client';
 
 export type Decimal = Prisma.Decimal;
@@ -27,7 +17,6 @@ export interface LedgerTx {
 
 export interface Position {
   quantity: Decimal;
-  /** Remaining cost basis, including buy fees. */
   cost: Decimal;
   realized: Decimal;
   income: Decimal;
@@ -35,13 +24,11 @@ export interface Position {
 
 export interface LedgerResult {
   cash: Decimal;
-  /** Deposits minus exit payouts: the members' net capital. */
   invested: Decimal;
   positions: Map<number, Position>;
   realized: Decimal;
   income: Decimal;
   expenses: Decimal;
-  /** Transactions that don't make sense in sequence, e.g. selling more than is held. */
   problems: { txId: number; message: string }[];
 }
 
@@ -50,7 +37,6 @@ const q = (v: Decimal | null) => v ?? ZERO;
 export const compareTx = (a: Pick<LedgerTx, 'date' | 'id'>, b: Pick<LedgerTx, 'date' | 'id'>) =>
   a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id;
 
-/** Whether a transaction type moves a holding's quantity, and so needs a holding. */
 export const NEEDS_HOLDING: ReadonlySet<TransactionType> = new Set(['BUY', 'SELL', 'BONUS_SHARE', 'RIGHT_SHARE']);
 
 export function replay(transactions: readonly LedgerTx[]): LedgerResult {
@@ -131,24 +117,17 @@ export function replay(transactions: readonly LedgerTx[]): LedgerResult {
   return result;
 }
 
-/** NAV per unit. Before any units exist, the portfolio's initial unit price. */
 export function navPerUnit(totalValue: Decimal, totalUnits: Decimal, initialUnitPrice: Decimal): Decimal {
   return totalUnits.gt(0) ? totalValue.div(totalUnits) : initialUnitPrice;
 }
 
-/** Units bought by `amount` at `nav`, rounded down to 6 decimals so units are never over-issued. */
 export function unitsFor(amount: Decimal, nav: Decimal): Decimal {
   if (nav.lte(0)) throw new RangeError('NAV must be positive to issue units');
   return amount.div(nav).toDecimalPlaces(6, Prisma.Decimal.ROUND_DOWN);
 }
 
-// ---------------------------------------------------------------------------
-// Contribution calendar
-// ---------------------------------------------------------------------------
-
 export type ContributionStatus = 'PAID' | 'PENDING' | 'DUE' | 'LATE' | 'NOT_REQUIRED';
 
-/** Inclusive list of 'YYYY-MM' months from `from` to `to`. */
 export function monthRange(from: string, to: string): string[] {
   const out: string[] = [];
   let [y, m] = from.split('-').map(Number) as [number, number];
@@ -174,15 +153,12 @@ export function addDaysTo(date: string, days: number): string {
 
 export interface ContributionInput {
   period: string;
-  /** Kathmandu date, 'YYYY-MM-DD'. */
   today: string;
   amount: Decimal;
   dueDay: number;
   graceDays: number;
   lateFee: Decimal;
-  /** Approved deposits for the month. */
   paid: Decimal;
-  /** Approved or pending deposits submitted by the late cutoff (due day + grace days). */
   submittedOnTime: Decimal;
   hasPending: boolean;
 }
@@ -192,16 +168,10 @@ export interface ContributionCell {
   status: ContributionStatus;
   dueDate: string;
   paid: number;
-  /** Still owed, including the late fee once late. */
   outstanding: number;
   lateFee: number;
 }
 
-/**
- * One member-month. Once the cutoff (due day + grace days) has passed, the late
- * fee is owed on top of the amount unless the full amount had been submitted by
- * the cutoff; the month is PAID when approved deposits cover everything owed.
- */
 export function contributionCell(c: ContributionInput): ContributionCell {
   const due = dueDate(c.period, c.dueDay);
   const cutoff = addDaysTo(due, c.graceDays);
@@ -216,20 +186,16 @@ export function contributionCell(c: ContributionInput): ContributionCell {
   return { ...base, status: pastCutoff ? 'LATE' : 'DUE', outstanding, lateFee: fee.toNumber() };
 }
 
-/** Late cutoff for a month: the last day a payment counts as on time. */
 export const lateCutoff = (period: string, dueDay: number, graceDays: number) => addDaysTo(dueDate(period, dueDay), graceDays);
 
-/** Kathmandu calendar month of an instant. */
 export function kathmanduMonth(instant: Date): string {
   return new Date(instant.getTime() + (5 * 60 + 45) * 60_000).toISOString().slice(0, 7);
 }
 
-/** UTC instant of Kathmandu midnight at the start of a 'YYYY-MM-DD' date. */
 export function kathmanduMidnight(date: string): Date {
   return new Date(new Date(`${date}T00:00:00Z`).getTime() - (5 * 60 + 45) * 60_000);
 }
 
-/** First day of the month after `period`. */
 export function nextMonthStart(period: string): string {
   const [y, m] = period.split('-').map(Number) as [number, number];
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;

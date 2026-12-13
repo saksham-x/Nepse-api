@@ -1,9 +1,5 @@
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Runs `worker` over `items` with at most `limit` in flight. Stops starting new
- * items once `shouldStop` returns true. Worker errors are not caught here.
- */
 export async function forEachLimit<T>(
   items: readonly T[],
   limit: number,

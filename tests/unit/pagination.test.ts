@@ -5,7 +5,6 @@ import { buildPage, resolveRange } from '../../src/modules/market-data/market-da
 import type { DailyBar, Interval } from '../../src/modules/market-data/market-data.types.js';
 import { candleRangeSchema } from '../../src/modules/market-data/market-data.validation.js';
 
-/** Sun-Thu sessions with a holiday gap, like the NEPSE calendar. */
 function tradingDays(from: string, count: number): DailyBar[] {
   const out: DailyBar[] = [];
   let d = from;
@@ -24,7 +23,6 @@ function tradingDays(from: string, count: number): DailyBar[] {
 
 const DATA = tradingDays('2023-01-01', 600);
 
-/** Emulates findDailyBarsDesc: [from, before), newest first, limited. */
 function fetchDesc(from: string | undefined, before: string, take: number): DailyBar[] {
   return DATA.filter((b) => (!from || b.time >= from) && b.time < before).reverse().slice(0, take);
 }
@@ -84,9 +82,9 @@ describe('candle pagination', () => {
   });
 
   it('aligns from to the bucket start so the first week is complete', () => {
-    const p = page({ interval: '1w', from: '2023-01-04', to: '2023-01-12', limit: '10' }); // Wed..Thu next week
+    const p = page({ interval: '1w', from: '2023-01-04', to: '2023-01-12', limit: '10' });
     expect(p.candles.map((c) => c.time)).toEqual(['2023-01-01', '2023-01-08']);
-    expect(p.candles[0]?.open).toBe(DATA[0]?.open); // includes Sun-Tue of the first week
+    expect(p.candles[0]?.open).toBe(DATA[0]?.open);
   });
 
   it('keeps holiday weeks as gaps instead of inventing candles', () => {

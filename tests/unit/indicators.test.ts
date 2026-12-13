@@ -19,12 +19,10 @@ describe('sma', () => {
 
 describe('ema', () => {
   it('seeds with the SMA and applies k = 2 / (period + 1)', () => {
-    // k = 0.5; seed = mean(1,2,3) = 2; then 4*.5+2*.5=3, 4, 5
     expect(ema([1, 2, 3, 4, 5, 6], 3)).toEqual([null, null, 2, 3, 4, 5]);
   });
 
   it('matches a hand-computed non-trivial series', () => {
-    // period 2, k = 2/3: seed (10+12)/2 = 11; 14*2/3+11/3 = 13; 11*2/3+13/3 = 11.6667
     const out = ema([10, 12, 14, 11], 2);
     expect(out[1]).toBe(11);
     expect(out[2]).toBeCloseTo(13, 10);
@@ -38,10 +36,6 @@ describe('ema', () => {
 
 describe('rsi (Wilder)', () => {
   it('matches hand-computed values', () => {
-    // changes: +1, -1, +2, -1 ; period 2
-    // i=2: avgG=.5 avgL=.5 -> 50
-    // i=3: avgG=(.5+2)/2=1.25 avgL=(.5+0)/2=.25 -> 100-100/6
-    // i=4: avgG=.625 avgL=.625 -> 50
     const out = rsi([10, 11, 10, 12, 11], 2);
     expect(out.slice(0, 2)).toEqual([null, null]);
     expect(out[2]).toBe(50);

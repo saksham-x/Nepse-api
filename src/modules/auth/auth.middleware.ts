@@ -15,12 +15,6 @@ declare global {
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const LOCALHOST_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-/**
- * CSRF defence for cookie-authenticated writes, on top of SameSite=Lax: a
- * browser request that changes state must come from an allowed origin.
- * Requests without an Origin header (curl, server-to-server) carry no cookie
- * from a victim's browser and are let through.
- */
 export function checkOrigin(req: Request, _res: Response, next: NextFunction): void {
   const origin = req.headers.origin;
   if (SAFE_METHODS.has(req.method) || !origin || env.CORS_ORIGINS.includes('*') || env.CORS_ORIGINS.includes(origin)) return next();
@@ -40,7 +34,6 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   next();
 };
 
-/** Platform admin routes: the role, plus a recent "Sign in as admin" on this session. */
 export const requirePlatformAdmin: RequestHandler = (req, _res, next) => {
   const { user, session } = auth(req);
   if (user.platformRole !== 'PLATFORM_ADMIN') return next(new AppError(403, ErrorCode.FORBIDDEN, 'Platform admins only'));

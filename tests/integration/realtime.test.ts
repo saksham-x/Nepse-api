@@ -1,7 +1,3 @@
-/**
- * Socket.IO tests: subscriptions, live pushes and historical requests over the
- * socket. Repositories, the ingestion service and the provider are mocked.
- */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io as connect, type Socket } from 'socket.io-client';
@@ -70,11 +66,10 @@ let server: Server;
 let realtime: ReturnType<typeof attachRealtime>;
 let client: Socket;
 
-// Prisma Decimal values are converted with Number(); plain numbers behave the same.
 const emit = <T = any>(event: string, payload?: unknown) => client.timeout(2000).emitWithAck(event, payload) as Promise<T>;
 
 beforeAll(async () => {
-  env.LIVE_FEED_ENABLED = false; // ticks are driven by the test
+  env.LIVE_FEED_ENABLED = false;
   env.HISTORY_ON_DEMAND = false;
   server = createServer();
   realtime = attachRealtime(server);
@@ -144,7 +139,6 @@ describe('live subscriptions', () => {
   });
 
   it('streams the NEPSE index to index subscribers', async () => {
-    // No payload at all, as the dashboard sends it: the ack is then the only argument.
     const before = await client.timeout(2000).emitWithAck('index:subscribe');
     expect(before).toEqual({ ok: true, data: { snapshot: null, points: [] } });
 
@@ -160,7 +154,7 @@ describe('live subscriptions', () => {
     const silent = vi.fn();
     client.on('index', silent);
     await realtime.indexFeed.tick();
-    await emit('quote:get', { symbol: 'ADBL' }); // round trip so any push would have arrived
+    await emit('quote:get', { symbol: 'ADBL' });
     expect(silent).not.toHaveBeenCalled();
     client.off('index', silent);
   });

@@ -33,7 +33,6 @@ describe('mapSecurityDetail', () => {
       previousClose: 299,
       totalTradedQty: 12_345n,
       marketOpen: false,
-      // 15:00:02.123 Kathmandu = 09:15:02.123 UTC
       sourceUpdatedAt: new Date('2024-06-12T09:15:02.123Z'),
     });
     expect(out.patch).toMatchObject({ name: 'Agricultural Development Bank Limited', sector: 'Commercial Banks', instrumentType: 'Equity' });

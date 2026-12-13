@@ -1,8 +1,3 @@
-/**
- * Simple moving average.
- * out[i] = mean(values[i - period + 1 .. i]); null for the first period - 1 points.
- * Each window is summed directly (no running sum) to avoid accumulated float drift.
- */
 export function sma(values: readonly number[], period: number): (number | null)[] {
   assertPeriod(period);
   return values.map((_, i) => {

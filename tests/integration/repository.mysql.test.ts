@@ -1,8 +1,3 @@
-/**
- * MySQL-specific repository behaviour: bulk upsert SQL, unique constraints,
- * COALESCE semantics, locking and range boundaries. Run with
- * `npm run test:integration` against a disposable *_test database.
- */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import * as ingestionRepo from '../../src/modules/ingestion/ingestion.repository.js';
@@ -113,7 +108,7 @@ describe('ingestion lock', () => {
     expect(await ingestionRepo.acquireLock('L', 'b', 60_000)).toBe(true);
     expect(await ingestionRepo.extendLock('L', 'a', 60_000)).toBe(false);
 
-    await ingestionRepo.releaseLock('L', 'a'); // not the owner: no effect
+    await ingestionRepo.releaseLock('L', 'a');
     expect(await ingestionRepo.acquireLock('L', 'c', 60_000)).toBe(false);
     await ingestionRepo.releaseLock('L', 'b');
     expect(await ingestionRepo.acquireLock('L', 'c', 60_000)).toBe(true);

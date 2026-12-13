@@ -18,7 +18,6 @@ describe('index mapper', () => {
   it('picks the NEPSE Index and derives change when the provider omits it', () => {
     const s = mapIndexSummary(summary(2020), OPEN, new Date('2024-06-12T06:00:00Z'));
     expect(s).toMatchObject({ name: 'NEPSE Index', value: 2020, change: 20, changePercent: 1, high: 2050, marketOpen: true });
-    // 12:00 Kathmandu = 06:15 UTC.
     expect(s?.asOf).toBe('2024-06-12T06:15:00.000Z');
   });
 

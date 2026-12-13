@@ -26,7 +26,6 @@ export interface StatementData {
   activity: { date: string; type: string; asset: string | null; quantity: number | null; price: number | null; amount: number | null; note: string }[];
 }
 
-/** Statement months available to a member: from joining up to the current month. */
 export function statementMonths(joinedAt: Date, leftAt: Date | null): string[] {
   const first = kathmanduDate(joinedAt).slice(0, 7);
   const last = kathmanduDate(leftAt ?? new Date()).slice(0, 7);
@@ -65,7 +64,6 @@ export async function buildStatement(portfolio: Portfolio, membershipId: number,
   const redeemed = sum(inMonth.filter((e) => e.kind === 'REDEEM')).neg();
   const closing = opening.add(issued).sub(redeemed);
 
-  // The current month is valued at today's NAV; past months at their last snapshot.
   const isCurrent = kathmanduDate().slice(0, 7) <= month;
   let nav: Decimal = snapshot?.navPerUnit ?? portfolio.initialUnitPrice;
   let navDate = snapshot ? snapshot.date.toISOString().slice(0, 10) : `${month}-01`;
@@ -117,10 +115,6 @@ export async function buildStatement(portfolio: Portfolio, membershipId: number,
     })),
   };
 }
-
-// ---------------------------------------------------------------------------
-// PDF
-// ---------------------------------------------------------------------------
 
 const rs = (v: number) => `Rs ${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const units = (v: number) => v.toLocaleString('en-IN', { minimumFractionDigits: 4, maximumFractionDigits: 4 });

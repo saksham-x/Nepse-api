@@ -11,10 +11,6 @@ export interface AuditEntry {
   data?: Prisma.InputJsonValue;
 }
 
-/**
- * Appends to the audit log. Pass the transaction client when the action is part
- * of a transaction, so the entry commits (or rolls back) with it.
- */
 export async function audit(req: Request, entry: AuditEntry, db: Prisma.TransactionClient = prisma): Promise<void> {
   await db.auditLog.create({
     data: {

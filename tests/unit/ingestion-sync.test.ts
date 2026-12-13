@@ -4,7 +4,6 @@ import type { NormalizedCandle, NormalizedQuote } from '../../src/modules/ingest
 import type { MarketStatus } from '../../src/modules/ingestion/providers/nepse.types.js';
 import { securityDetail } from '../fixtures/security-detail.js';
 
-/** In-memory stand-in for ingestion.repository with the same contract. */
 const db = vi.hoisted(() => ({
   instruments: [] as { id: number; symbol: string; nepseSecurityId: number }[],
   candles: new Map<string, NormalizedCandle>(),

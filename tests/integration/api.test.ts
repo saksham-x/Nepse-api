@@ -1,7 +1,3 @@
-/**
- * HTTP-level tests: routing, validation, response shapes and centralized errors.
- * Repositories and the ingestion service are mocked; no database or network.
- */
 import request from 'supertest';
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -241,7 +237,6 @@ describe('indicators', () => {
   it('returns indicator values aligned to the candle page, warmed up from earlier history', async () => {
     const res = await request(app).get('/api/v1/indicators/ADBL').query({ type: 'sma', period: 5, to: '2024-05-31', limit: 3 });
     expect(res.status).toBe(200);
-    // closes for 05-27..05-31 are 126..130 -> SMA(5) at 05-29 uses 05-25..05-29 = 124..128
     expect(res.body.data).toEqual([
       { time: '2024-05-29', value: 126 },
       { time: '2024-05-30', value: 127 },

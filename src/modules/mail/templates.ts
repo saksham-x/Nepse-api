@@ -10,7 +10,6 @@ interface Body {
   footnote?: string;
 }
 
-/** One simple, email-client-safe layout (tables and inline styles) plus a plain-text twin. */
 function render(to: string | string[], subject: string, b: Body): MailMessage {
   const html = `<!doctype html>
 <html><body style="margin:0;background:#f4f4f2;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0b0b0b">
@@ -30,11 +29,6 @@ ${b.button ? `<p style="margin:20px 0"><a href="${esc(b.button.url)}" style="dis
 
 const ROLE_WORD = { ADMIN: 'a manager', LEADER: 'a leader', MEMBER: 'an investor' } as const;
 
-/**
- * Invitation to a group. Someone without an account is sent to sign up with
- * this email (it then waits for admin approval); someone with one goes to
- * their home page, where the invitation is waiting to accept.
- */
 export function invitationEmail(o: { to: string; groupName: string; inviterName: string; role: keyof typeof ROLE_WORD; contributionAmount: number; hasAccount: boolean }): MailMessage {
   const monthly = o.contributionAmount > 0 ? ` Members put in Rs ${o.contributionAmount.toLocaleString('en-IN')} a month.` : '';
   return render(o.to, `${o.inviterName} invited you to ${o.groupName}`, {

@@ -9,7 +9,6 @@ export interface MapContext {
   symbol: string;
   marketStatus: MarketStatus;
   fetchedAt: Date;
-  /** Current Kathmandu trading date. */
   today: string;
 }
 
@@ -31,7 +30,6 @@ const text = (v: string | null | undefined): string | undefined => {
   return t ? t : undefined;
 };
 
-/** Normalizes one POST /api/nots/security/{id} response. Never throws on bad data. */
 export function mapSecurityDetail(raw: unknown, ctx: MapContext): MappedSecurity {
   const skip = (reason: SkippedRecord['reason'], message: string, tradeDate?: string): MappedSecurity => ({
     candle: null,
@@ -86,8 +84,6 @@ export function mapSecurityDetail(raw: unknown, ctx: MapContext): MappedSecurity
     skipped.push({ symbol: ctx.symbol, tradeDate: businessDate, reason: 'INVALID_PRICES', message: 'no positive lastTradedPrice; quote not updated' });
   }
 
-  // The session is still forming if the market was open and this record is for
-  // the current session (not an older session of a security that hasn't traded yet).
   const sessionDate = ctx.marketStatus.asOfDate ?? ctx.today;
   const isProvisional = ctx.marketStatus.isOpen && businessDate >= sessionDate;
 
@@ -95,7 +91,6 @@ export function mapSecurityDetail(raw: unknown, ctx: MapContext): MappedSecurity
   if (!positive(trade.openPrice) && !positive(trade.totalTradeQuantity)) {
     skipped.push({ symbol: ctx.symbol, tradeDate: businessDate, reason: 'NO_TRADES', message: 'no trades recorded for this session' });
   } else {
-    // While a session is open the latest traded price is the provisional close.
     const close = isProvisional ? (positive(trade.lastTradedPrice) ?? trade.closePrice) : trade.closePrice;
     const check = checkCandle(
       {
@@ -134,12 +129,6 @@ export interface MappedHistory {
   skipped: SkippedRecord[];
 }
 
-/**
- * Normalizes one POST /api/nots/market/graphdata/{id} response: final daily
- * candles for past sessions. The current session is left out while the market
- * is open; the security endpoint keeps that one up to date as it forms.
- * Never throws on bad data.
- */
 export function mapSecurityHistory(raw: unknown, ctx: Omit<MapContext, 'fetchedAt'>): MappedHistory {
   const skipped: SkippedRecord[] = [];
   if (!Array.isArray(raw)) {
@@ -166,7 +155,6 @@ export function mapSecurityHistory(raw: unknown, ctx: Omit<MapContext, 'fetchedA
       skipped.push({ symbol: ctx.symbol, tradeDate, reason: 'NO_TRADES', message: 'no trades recorded for this session' });
       continue;
     }
-    // For a closed session the last traded price is the close; NEPSE sometimes leaves closePrice empty.
     const check = checkCandle(
       { tradeDate, open: e.openPrice, high: e.highPrice, low: e.lowPrice, close: positive(e.closePrice) ?? e.lastTradedPrice, volume: e.totalTradedQuantity },
       ctx.today,

@@ -1,9 +1,3 @@
-/**
- * Upserts the symbol -> security id map into the instruments table. Idempotent.
- * Names/sectors are filled in later by `npm run sync` from provider responses.
- *
- *   npm run db:seed
- */
 import { logger } from '../config/logger.js';
 import { prisma } from '../config/prisma.js';
 import { NEPSE_SECURITIES } from '../modules/ingestion/providers/nepse.securities.js';

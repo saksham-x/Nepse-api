@@ -15,11 +15,10 @@ export type CandleCheck =
   | { ok: true; open: number; high: number; low: number; close: number; volume: bigint }
   | { ok: false; reason: SkipReason; message: string };
 
-const MAX_PRICE = 9_999_999_999; // DECIMAL(14,4) integer part
+const MAX_PRICE = 9_999_999_999;
 
 const isPrice = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_PRICE;
 
-/** Enforces candle invariants. Never fills in or guesses missing values. */
 export function checkCandle(raw: RawCandleValues, today: string): CandleCheck {
   if (!isValidTradeDate(raw.tradeDate)) {
     return { ok: false, reason: 'INVALID_DATE', message: `invalid trade date '${raw.tradeDate}'` };
@@ -30,7 +29,6 @@ export function checkCandle(raw: RawCandleValues, today: string): CandleCheck {
   if (!isPrice(raw.open) || !isPrice(raw.high) || !isPrice(raw.low) || !isPrice(raw.close)) {
     return { ok: false, reason: 'INVALID_PRICES', message: 'open, high, low and close must all be positive numbers' };
   }
-  // Round to the stored DECIMAL(14,4) scale so re-ingestion compares equal.
   const [open, high, low, close] = [raw.open, raw.high, raw.low, raw.close].map((v) => round(v, 4)) as [
     number,
     number,
@@ -84,13 +82,6 @@ const sameValues = (a: StoredCandle, b: NormalizedCandle): boolean =>
   (b.trades === null || a.trades === b.trades) &&
   a.isProvisional === b.isProvisional;
 
-/**
- * Decides what to write for incoming candles of a single instrument, given what
- * is already stored. Re-ingesting identical data writes nothing; differing
- * values are corrections and are written. A provisional candle never replaces
- * a final one. With `overwrite: false` differing stored rows are left alone and
- * reported as conflicts.
- */
 export function diffCandles(
   stored: ReadonlyMap<string, StoredCandle>,
   incoming: readonly NormalizedCandle[],

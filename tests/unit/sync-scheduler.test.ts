@@ -4,12 +4,11 @@ import { IngestionLockedError, type IngestionSummary } from '../../src/modules/i
 import { createSyncScheduler, validateCronExpressions } from '../../src/modules/ingestion/sync-scheduler.js';
 
 const summary = (status = 'SUCCEEDED') => ({ runId: 1, status }) as unknown as IngestionSummary;
-const TZ = 'Asia/Kathmandu'; // UTC+05:45
+const TZ = 'Asia/Kathmandu';
 
 describe('sync scheduler', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    // Tuesday 2026-12-01 10:58 in Kathmandu.
     vi.setSystemTime(new Date('2026-12-01T05:13:00Z'));
   });
   afterEach(() => vi.useRealTimers());
@@ -17,7 +16,7 @@ describe('sync scheduler', () => {
   it('reads expressions in the configured timezone and reports the earliest next run', async () => {
     const s = createSyncScheduler({ expressions: ['15 15 * * 0-4', '0 11 * * 0-4'], timezone: TZ, run: vi.fn(), logger });
     s.start();
-    expect(s.status().nextRunAt).toBe('2026-12-01T05:15:00.000Z'); // 11:00 NPT
+    expect(s.status().nextRunAt).toBe('2026-12-01T05:15:00.000Z');
     await s.stop();
     expect(s.status().enabled).toBe(false);
   });
