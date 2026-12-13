@@ -96,7 +96,6 @@ export async function seriesMeta(instrument: Instrument, interval: Interval, pag
   };
 }
 
-/** How long a chart request waits for a NEPSE history import before answering with what is stored. */
 const HISTORY_WAIT_MS = 8_000;
 
 export type HistoryStatus =
@@ -105,12 +104,7 @@ export type HistoryStatus =
   | { state: 'pending' }
   | { state: 'failed'; errorCode: string };
 
-/**
- * Makes sure the instrument has NEPSE's last year of daily candles stored
- * (POST /api/nots/market/graphdata/{id}). Imports at most every few hours per
- * symbol; never throws. If NEPSE is slow, the import keeps running in the
- * background and the caller answers with stored data now.
- */
+/** Never throws. If NEPSE is slow, the import continues in the background and the caller answers with stored data. */
 export async function ensureHistory(instrument: Instrument, options: { force?: boolean } = {}): Promise<HistoryStatus> {
   if (!env.HISTORY_ON_DEMAND && !options.force) return { state: 'off' };
   const task = getIngestionService().importHistory(instrument, options);
@@ -201,7 +195,6 @@ export async function getQuote(symbol: string, options: { force?: boolean } = {}
   const wanted = options.force ? age >= FORCE_REFRESH_MIN_AGE_SECONDS : isStale && env.QUOTE_ON_DEMAND_REFRESH;
   if (wanted) {
     try {
-      // The refresh button also re-imports daily history, so a missed session fills in.
       if (options.force) void ensureHistory(instrument, { force: true });
       await getIngestionService().refreshInstrument(instrument);
       quote = await repo.findQuote(instrument.id);

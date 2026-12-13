@@ -33,7 +33,6 @@ export interface MarketDataProvider {
 
 export interface HistoryImportResult {
   symbol: string;
-  /** fresh: imported recently, nothing fetched. imported: fetched now. */
   status: 'fresh' | 'imported';
   sessions: number;
   inserted: number;
@@ -50,9 +49,7 @@ export interface HistoryOptions {
 
 /** History only changes when a session closes, so one import per symbol lasts a while. */
 const HISTORY_FRESH_MS = 3 * 60 * 60_000;
-/** After a failed import, wait this long before asking NEPSE again. */
 const HISTORY_RETRY_MS = 2 * 60_000;
-/** A forced import (the refresh button) within this window reuses the last one. */
 const HISTORY_FORCE_MIN_MS = 60_000;
 
 export interface IngestionDeps {
@@ -440,7 +437,6 @@ export function createIngestionService(deps: IngestionDeps) {
   const historyState = new Map<string, { at: number; result: HistoryImportResult | null }>();
   const inFlightHistory = new Map<string, Promise<HistoryImportResult>>();
 
-  /** Fetches one instrument's history, writes new or corrected candles and remembers when. */
   async function storeHistory(inst: repo.InstrumentRef) {
     try {
       if (!deps.provider.getSecurityHistory) throw new ProviderError('invalid_response', 'this provider has no history endpoint');
@@ -467,12 +463,7 @@ export function createIngestionService(deps: IngestionDeps) {
     }
   }
 
-  /**
-   * Imports the last year of daily candles for one instrument from NEPSE. Final
-   * NEPSE values replace differing stored candles (including provisional ones);
-   * identical candles are left alone. Concurrent calls share one request, and a
-   * recent import is reused unless `force` is set. Throws ProviderError on failure.
-   */
+  /** NEPSE's final values replace differing stored candles, including provisional ones. */
   function importHistory(inst: repo.InstrumentRef, options: { force?: boolean } = {}): Promise<HistoryImportResult> {
     const existing = inFlightHistory.get(inst.symbol);
     if (existing) return existing;
@@ -495,7 +486,6 @@ export function createIngestionService(deps: IngestionDeps) {
     return task;
   }
 
-  /** Imports NEPSE history for many instruments (default: all active), recorded as a BACKFILL run. */
   async function runHistoryImport(options: HistoryOptions = {}): Promise<IngestionSummary> {
     const startedAt = Date.now();
     return withLock(async (owner) => {
