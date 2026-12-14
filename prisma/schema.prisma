@@ -254,6 +254,8 @@ model Invitation {
   role        MemberRole       @default(MEMBER)
   status      InvitationStatus @default(PENDING)
   invitedById Int              @map("invited_by_id")
+  /// Set when a group manager adds a brand-new user: the membership is created automatically once an admin approves that user.
+  autoJoin    Boolean          @default(false) @map("auto_join")
   createdAt   DateTime         @default(now()) @map("created_at") @db.DateTime(3)
   respondedAt DateTime?        @map("responded_at") @db.DateTime(3)
 

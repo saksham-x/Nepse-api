@@ -98,7 +98,7 @@ adminRouter.get('/members', async (req, res) => {
         lateMonths: lateBy.get(m.id)?.lateCount ?? 0,
         outstanding: lateBy.get(m.id)?.outstanding ?? 0,
       })),
-      invitations: invitations.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt.toISOString() })),
+      invitations: invitations.map((i) => ({ id: i.id, email: i.email, role: i.role, autoJoin: i.autoJoin, createdAt: i.createdAt.toISOString() })),
     },
   });
 });
@@ -164,6 +164,7 @@ adminRouter.post('/invitations/:invitationId/resend', adminOnly, async (req, res
   const ctx = pctx(req);
   const inv = await prisma.invitation.findFirst({ where: { id: idOf(req.params.invitationId), portfolioId: ctx.portfolio.id, status: 'PENDING' } });
   if (!inv) throw AppError.notFound(ErrorCode.NOT_FOUND, 'Invitation not found');
+  if (inv.autoJoin) throw new AppError(409, ErrorCode.INVALID_STATE, 'This person joins automatically once an admin approves their account; there is no email to resend');
   const user = await prisma.user.findUnique({ where: { email: inv.email }, select: { id: true } });
   sendMailInBackground(
     invitationEmail({ to: inv.email, groupName: ctx.portfolio.name, inviterName: req.auth!.user.name, role: inv.role, contributionAmount: num(ctx.portfolio.contributionAmount), hasAccount: !!user }),

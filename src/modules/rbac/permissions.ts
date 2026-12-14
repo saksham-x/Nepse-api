@@ -10,6 +10,7 @@ export const PERMISSIONS = {
   GROUPS_CREATE: 'groups.create',
   GROUPS_VIEW_ALL: 'groups.view_all',
   GROUPS_ASSIGN_ROLES: 'groups.assign_roles',
+  GROUPS_ADD_MEMBERS: 'groups.add_members',
   AUDIT_VIEW: 'audit.view',
 } as const;
 
@@ -27,6 +28,7 @@ export const PERMISSION_CATALOG: { key: PermissionKey; group: string; descriptio
   { key: PERMISSIONS.GROUPS_CREATE, group: 'Groups', description: 'Create investment groups and invite people into them' },
   { key: PERMISSIONS.GROUPS_VIEW_ALL, group: 'Groups', description: 'See every group on the platform, not only your own' },
   { key: PERMISSIONS.GROUPS_ASSIGN_ROLES, group: 'Groups', description: "Set people's role inside a group (co-manager, leader). Without it, invites are as investor only" },
+  { key: PERMISSIONS.GROUPS_ADD_MEMBERS, group: 'Groups', description: "Add users to any group straight away. Without it, a manager's new members wait for an admin to approve them" },
   { key: PERMISSIONS.AUDIT_VIEW, group: 'Audit', description: 'Read the platform-wide audit log' },
 ];
 

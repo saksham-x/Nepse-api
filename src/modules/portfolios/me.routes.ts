@@ -59,7 +59,7 @@ meRouter.get('/home', async (req, res) => {
   const [notifications, unread, invitations] = await Promise.all([
     prisma.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 15 }),
     prisma.notification.count({ where: { userId: user.id, readAt: null } }),
-    prisma.invitation.findMany({ where: { email: user.email, status: 'PENDING' }, include: { portfolio: { select: { name: true, type: true } } } }),
+    prisma.invitation.findMany({ where: { email: user.email, status: 'PENDING', autoJoin: false }, include: { portfolio: { select: { name: true, type: true } } } }),
   ]);
 
   res.json({

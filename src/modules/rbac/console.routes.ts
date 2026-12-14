@@ -14,7 +14,7 @@ import { memberRoleBody, setMemberRole } from '../portfolios/admin.routes.js';
 import { idOf } from '../portfolios/portfolio.access.js';
 import { num } from '../portfolios/portfolio.service.js';
 import { DEFAULT_ROLE_KEY, PERMISSIONS, SYSTEM_ROLES } from './permissions.js';
-import { platformRoleFor, requirePermission } from './rbac.js';
+import { can, platformRoleFor, requirePermission } from './rbac.js';
 
 export const consoleRouter = Router();
 consoleRouter.use(requireAuth);
@@ -45,6 +45,24 @@ const userInclude = {
   memberships: { where: { status: 'ACTIVE' as const }, select: { role: true } },
 } as const;
 type UserRow = Prisma.UserGetPayload<{ include: typeof userInclude }>;
+
+type JoinRequest = { invitationId: number; portfolioId: number; portfolioName: string; requestedBy: string | null; createdAt: string };
+
+async function joinRequestsFor(emails: string[]): Promise<Map<string, JoinRequest[]>> {
+  const map = new Map<string, JoinRequest[]>();
+  if (emails.length === 0) return map;
+  const rows = await prisma.invitation.findMany({ where: { email: { in: emails }, status: 'PENDING', autoJoin: true }, include: { portfolio: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
+  const by = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.invitedById))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  for (const r of rows) {
+    map.set(r.email, [...(map.get(r.email) ?? []), { invitationId: r.id, portfolioId: r.portfolioId, portfolioName: r.portfolio.name, requestedBy: by.get(r.invitedById) ?? null, createdAt: r.createdAt.toISOString() }]);
+  }
+  return map;
+}
+
+async function serializeUsers(rows: UserRow[]) {
+  const requests = await joinRequestsFor(rows.filter((u) => u.status === 'PENDING').map((u) => u.email));
+  return rows.map((u) => ({ ...serializeUser(u), joinRequests: requests.get(u.email) ?? [] }));
+}
 
 function serializeUser(u: UserRow) {
   return {
@@ -129,7 +147,7 @@ consoleRouter.get('/stats', requirePermission(PERMISSIONS.DASHBOARD_VIEW), async
       roles: roles.map((r) => ({ id: r.id, key: r.key, name: r.name, users: r._count.users })),
       groups: { total: groups, byType: Object.fromEntries(groupsByType.map((g) => [g.type, g._count._all])), memberships, pendingInvitations },
       aum: Number(latest[0]?.total ?? 0),
-      pendingUsers: pendingUsers.map(serializeUser),
+      pendingUsers: await serializeUsers(pendingUsers),
       recentActivity: recent.map(serializeAudit),
     },
   });
@@ -169,7 +187,7 @@ consoleRouter.get('/users', requirePermission(PERMISSIONS.USERS_VIEW), async (re
     prisma.user.groupBy({ by: ['status'], _count: { _all: true } }),
   ]);
   res.json({
-    data: rows.map(serializeUser),
+    data: await serializeUsers(rows),
     meta: { total, limit: q.limit, offset: q.offset, counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])) },
   });
 });
@@ -213,7 +231,7 @@ consoleRouter.get('/users/:userId', requirePermission(PERMISSIONS.USERS_VIEW), a
   ]);
   res.json({
     data: {
-      ...serializeUser(user),
+      ...(await serializeUsers([user]))[0]!,
       memberships: memberships.map((m) => ({ portfolioId: m.portfolio.id, name: m.portfolio.name, type: m.portfolio.type, portfolioStatus: m.portfolio.status, role: m.role, status: m.status, joinedAt: m.joinedAt.toISOString() })),
       history: history.map(serializeAudit),
     },
@@ -228,14 +246,30 @@ consoleRouter.post('/users/:userId/approve', requirePermission(PERMISSIONS.USERS
   if (user.status !== 'PENDING' && user.status !== 'REJECTED') throw conflict(`${user.email} is already ${user.status.toLowerCase()}`);
   const role = await findRole(roleId);
   await assertCanAssign(req, role);
-  await prisma.user.update({
-    where: { id },
-    data: { status: 'ACTIVE', roleId: role.id, platformRole: platformRoleFor(role.key), approvedAt: new Date(), approvedById: auth(req).user.id, rejectionReason: null },
+  const requests = await prisma.invitation.findMany({ where: { email: user.email, status: 'PENDING', autoJoin: true }, include: { portfolio: true } });
+  const joined = await prisma.$transaction(async (db) => {
+    await db.user.update({
+      where: { id },
+      data: { status: 'ACTIVE', roleId: role.id, platformRole: platformRoleFor(role.key), approvedAt: new Date(), approvedById: auth(req).user.id, rejectionReason: null },
+    });
+    const done: typeof requests = [];
+    for (const r of requests) {
+      if (r.portfolio.status !== 'ACTIVE') continue;
+      const m = await joinGroup(db, r.portfolioId, id, r.role, user.email).catch(() => null);
+      if (!m) continue;
+      done.push(r);
+      await audit(req, { portfolioId: r.portfolioId, action: 'member.join', entityType: 'membership', entityId: m.id, summary: `${user.name} joined as ${r.role.toLowerCase()} after an admin approved the account` }, db);
+    }
+    return done;
   });
-  await notify([id], { type: 'GENERAL', title: 'Your account is approved', body: `Welcome! You have the ${role.name} role.`, link: '/app' });
+  const groupNames = joined.map((r) => r.portfolio.name).join(', ');
+  await notify([id], { type: 'GENERAL', title: 'Your account is approved', body: `Welcome! You have the ${role.name} role.${groupNames ? ` You are now a member of ${groupNames}.` : ''}`, link: '/app' });
+  for (const r of joined) {
+    await notify([r.invitedById], { type: 'GENERAL', portfolioId: r.portfolioId, title: `${user.name} joined ${r.portfolio.name}`, body: `An admin approved ${user.email}, so they are now in the group.` }).catch(() => undefined);
+  }
   const pendingInvites = await prisma.invitation.count({ where: { email: user.email, status: 'PENDING' } });
   sendMailInBackground(approvedEmail({ to: user.email, name: user.name, roleName: role.name, pendingInvites }));
-  await audit(req, { action: 'user.approve', entityType: 'user', entityId: id, summary: `Approved ${user.email} as ${role.name}` });
+  await audit(req, { action: 'user.approve', entityType: 'user', entityId: id, summary: `Approved ${user.email} as ${role.name}${groupNames ? ` and added them to ${groupNames}` : ''}` });
   res.status(204).end();
 });
 
@@ -249,6 +283,13 @@ consoleRouter.post('/users/:userId/reject', requirePermission(PERMISSIONS.USERS_
     prisma.user.update({ where: { id }, data: { status: 'REJECTED', rejectionReason: reason || null, approvedById: auth(req).user.id } }),
     prisma.session.deleteMany({ where: { userId: id } }),
   ]);
+  const requests = await prisma.invitation.findMany({ where: { email: user.email, status: 'PENDING', autoJoin: true }, include: { portfolio: { select: { name: true } } } });
+  if (requests.length) {
+    await prisma.invitation.updateMany({ where: { id: { in: requests.map((r) => r.id) } }, data: { status: 'REVOKED', respondedAt: new Date() } });
+    for (const r of requests) {
+      await notify([r.invitedById], { type: 'GENERAL', portfolioId: r.portfolioId, title: `${user.name} was not approved`, body: `An admin rejected ${user.email}, so they were not added to ${r.portfolio.name}.${reason ? ` Reason: ${reason}` : ''}` }).catch(() => undefined);
+    }
+  }
   sendMailInBackground(rejectedEmail({ to: user.email, name: user.name, reason: reason || null }));
   await audit(req, { action: 'user.reject', entityType: 'user', entityId: id, summary: `Rejected the sign-up of ${user.email}${reason ? `: ${reason}` : ''}` });
   res.status(204).end();
@@ -515,6 +556,144 @@ consoleRouter.patch('/groups/:portfolioId/members/:membershipId', requirePermiss
   if (!(await prisma.portfolio.findUnique({ where: { id: portfolioId } }))) throw notFound('Group');
   await setMemberRole(req, portfolioId, idOf(req.params.membershipId), role);
   res.status(204).end();
+});
+
+// --- group members --------------------------------------------------------------
+
+const groupRole = z.enum(['ADMIN', 'LEADER', 'MEMBER']).default('MEMBER');
+
+/** Platform admins (groups.add_members) may add to any group; otherwise only the group's own managers. */
+async function manageableGroup(req: Request, portfolioId: number) {
+  const portfolio = await prisma.portfolio.findUnique({ where: { id: portfolioId } });
+  if (!portfolio) throw notFound('Group');
+  const direct = can(req, PERMISSIONS.GROUPS_ADD_MEMBERS);
+  if (!direct) {
+    const own = await prisma.membership.findUnique({ where: { portfolioId_userId: { portfolioId, userId: auth(req).user.id } } });
+    if (own?.status !== 'ACTIVE' || own.role !== 'ADMIN') throw new AppError(403, ErrorCode.FORBIDDEN, 'Only this group\'s managers can add members');
+  }
+  if (portfolio.status !== 'ACTIVE') throw new AppError(403, ErrorCode.PORTFOLIO_SUSPENDED, 'This group is suspended');
+  if (portfolio.type === 'SOLO') throw conflict('Solo portfolios have only one member. Change the type in Settings first.');
+  return { portfolio, direct };
+}
+
+function assertGroupRole(req: Request, role: 'ADMIN' | 'LEADER' | 'MEMBER'): void {
+  if (role !== 'MEMBER' && !can(req, PERMISSIONS.GROUPS_ASSIGN_ROLES)) {
+    throw new AppError(403, ErrorCode.FORBIDDEN, 'You can add people as investors only. An admin sets group roles.', { permission: PERMISSIONS.GROUPS_ASSIGN_ROLES });
+  }
+}
+
+async function joinGroup(db: Prisma.TransactionClient, portfolioId: number, userId: number, role: 'ADMIN' | 'LEADER' | 'MEMBER', email: string) {
+  const existing = await db.membership.findUnique({ where: { portfolioId_userId: { portfolioId, userId } } });
+  if (existing?.status === 'ACTIVE') throw conflict(`${email} is already a member of this group`);
+  const membership = existing
+    ? await db.membership.update({ where: { id: existing.id }, data: { status: 'ACTIVE', role, joinedAt: new Date(), leftAt: null } })
+    : await db.membership.create({ data: { portfolioId, userId, role } });
+  await db.invitation.updateMany({ where: { portfolioId, email, status: 'PENDING' }, data: { status: 'ACCEPTED', respondedAt: new Date() } });
+  return membership;
+}
+
+const approverIds = async () =>
+  (
+    await prisma.user.findMany({
+      where: { status: 'ACTIVE', role: { OR: [{ key: SYSTEM_ROLES.ADMIN }, { permissions: { some: { permission: { key: PERMISSIONS.USERS_APPROVE } } } }] } },
+      select: { id: true },
+    })
+  ).map((u) => u.id);
+
+consoleRouter.get('/groups/:portfolioId/candidates', requirePermission(PERMISSIONS.GROUPS_ADD_MEMBERS), async (req, res) => {
+  const portfolioId = idOf(req.params.portfolioId);
+  const { search } = z.object({ search: z.string().trim().max(100).optional() }).parse(req.query);
+  const rows = await prisma.user.findMany({
+    where: {
+      status: 'ACTIVE',
+      memberships: { none: { portfolioId, status: 'ACTIVE' } },
+      ...(search ? { OR: [{ email: { contains: search } }, { name: { contains: search } }, { phone: { contains: search } }] } : {}),
+    },
+    include: { role: { select: { id: true, key: true, name: true } } },
+    orderBy: { name: 'asc' },
+    take: 20,
+  });
+  res.json({ data: rows.map((u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role })) });
+});
+
+consoleRouter.post('/groups/:portfolioId/members', requirePermission(PERMISSIONS.GROUPS_ADD_MEMBERS), async (req, res) => {
+  const { portfolio } = await manageableGroup(req, idOf(req.params.portfolioId));
+  const body = z.object({ userId: z.number().int().positive(), role: groupRole }).parse(req.body);
+  assertGroupRole(req, body.role);
+  const user = await prisma.user.findUnique({ where: { id: body.userId } });
+  if (!user) throw notFound('User');
+  if (user.status !== 'ACTIVE') throw conflict(`${user.email} isn't active. Approve or reactivate the account first.`);
+  const membership = await prisma.$transaction((db) => joinGroup(db, portfolio.id, user.id, body.role, user.email));
+  await notify([user.id], { type: 'GENERAL', portfolioId: portfolio.id, title: `You were added to ${portfolio.name}`, body: `${auth(req).user.name} added you as ${body.role.toLowerCase()}.`, link: '/app' });
+  await audit(req, { portfolioId: portfolio.id, action: 'member.add', entityType: 'membership', entityId: membership.id, summary: `Added ${user.name} (${user.email}) as ${body.role.toLowerCase()}` });
+  res.status(201).json({ data: { status: 'added', userId: user.id, membershipId: membership.id } });
+});
+
+const newMember = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: emailField,
+  phone: phoneField.nullable().optional(),
+  password: passwordField,
+  role: groupRole,
+});
+
+/**
+ * Adds a brand-new user to a group. With groups.add_members the account is
+ * active and joins at once; otherwise it waits, as a pending sign-up with the
+ * user role, until an admin approves it, and then joins automatically.
+ */
+consoleRouter.post('/groups/:portfolioId/members/new', async (req, res) => {
+  const { portfolio, direct } = await manageableGroup(req, idOf(req.params.portfolioId));
+  const body = newMember.parse(req.body);
+  const role = direct ? body.role : 'MEMBER';
+  assertGroupRole(req, role);
+  const me = auth(req).user;
+  const existing = await prisma.user.findUnique({ where: { email: body.email } });
+
+  if (direct) {
+    if (existing) throw new AppError(409, ErrorCode.EMAIL_TAKEN, `${body.email} already has an account. Add them as an existing user instead.`);
+    const userRole = await findRole(undefined);
+    const { user, membership } = await prisma.$transaction(async (db) => {
+      const user = await db.user.create({
+        data: {
+          name: body.name,
+          email: body.email,
+          phone: body.phone || null,
+          passwordHash: await hashPassword(body.password),
+          status: 'ACTIVE',
+          roleId: userRole.id,
+          platformRole: platformRoleFor(userRole.key),
+          approvedAt: new Date(),
+          approvedById: me.id,
+        },
+      });
+      return { user, membership: await joinGroup(db, portfolio.id, user.id, role, user.email) };
+    });
+    await audit(req, { action: 'user.create', entityType: 'user', entityId: user.id, summary: `Created ${user.email} as ${userRole.name} and added them to ${portfolio.name}` });
+    await audit(req, { portfolioId: portfolio.id, action: 'member.add', entityType: 'membership', entityId: membership.id, summary: `Added new user ${user.name} (${user.email}) as ${role.toLowerCase()}` });
+    res.status(201).json({ data: { status: 'added', userId: user.id, membershipId: membership.id } });
+    return;
+  }
+
+  if (existing && existing.status !== 'PENDING') {
+    throw new AppError(409, ErrorCode.EMAIL_TAKEN, `${body.email} already has an account. Invite them by email instead.`);
+  }
+  if (existing && (await prisma.invitation.findFirst({ where: { portfolioId: portfolio.id, email: body.email, status: 'PENDING' } }))) {
+    throw conflict(`${body.email} is already waiting to join this group`);
+  }
+  const user = await prisma.$transaction(async (db) => {
+    const user = existing ?? (await db.user.create({ data: { name: body.name, email: body.email, phone: body.phone || null, passwordHash: await hashPassword(body.password), status: 'PENDING' } }));
+    await db.invitation.create({ data: { portfolioId: portfolio.id, email: body.email, role: 'MEMBER', invitedById: me.id, autoJoin: true } });
+    return user;
+  });
+  await notify(await approverIds(), {
+    type: 'GENERAL',
+    title: 'New member waiting for approval',
+    body: `${me.name} added ${user.name} (${user.email}) to ${portfolio.name}. Approve the account under Users and they join the group.`,
+  }).catch((err: unknown) => req.log.warn({ err }, 'could not notify approvers'));
+  if (!existing) await audit(req, { action: 'user.create', entityType: 'user', entityId: user.id, summary: `${me.name} requested an account for ${user.email} to join ${portfolio.name}` });
+  await audit(req, { portfolioId: portfolio.id, action: 'member.request', entityType: 'user', entityId: user.id, summary: `Asked an admin to approve ${user.name} (${user.email}) as a new investor` });
+  res.status(201).json({ data: { status: 'pending', userId: user.id } });
 });
 
 consoleRouter.get('/groups', requirePermission(PERMISSIONS.GROUPS_VIEW_ALL), async (req, res) => {
