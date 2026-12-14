@@ -10,6 +10,8 @@ import {
   validateCronExpressions,
   type SyncScheduler,
 } from './modules/ingestion/sync-scheduler.js';
+import { seedInstruments } from './modules/instruments/seed-instruments.js';
+import { seedAdmin } from './modules/rbac/seed-admin.js';
 import { attachRealtime } from './modules/realtime/realtime.server.js';
 
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -51,11 +53,53 @@ if (env.SYNC_CRON.length > 0) {
   });
   setActiveSyncScheduler(cronScheduler);
   cronScheduler.start();
-  if (env.SYNC_ON_STARTUP) void cronScheduler.runNow();
 } else if (env.SYNC_INTERVAL_MINUTES > 0) {
   logger.info({ everyMinutes: env.SYNC_INTERVAL_MINUTES }, 'in-process sync scheduler enabled');
   scheduleNextSync();
 }
+
+async function startupSync(): Promise<void> {
+  try {
+    if ((await prisma.instrument.count()) === 0) {
+      logger.info(await seedInstruments(prisma), 'no instruments found; seeded the NEPSE instrument list');
+    }
+  } catch (err) {
+    logger.error({ err }, 'startup sync skipped: could not check or seed instruments');
+    return;
+  }
+  if (shutdownController.signal.aborted) return;
+  if (cronScheduler) return cronScheduler.runNow();
+  logger.info('startup sync starting');
+  runningSync = getIngestionService()
+    .runSync({ signal: shutdownController.signal })
+    .then((summary) => logger.info({ status: summary.status, runId: summary.runId }, 'startup sync finished'))
+    .catch((err) => {
+      if (err instanceof IngestionLockedError) logger.info('startup sync skipped: another run holds the lock');
+      else logger.error({ err }, 'startup sync failed');
+    })
+    .finally(() => {
+      runningSync = undefined;
+    });
+}
+
+async function ensureSuperAdmin(): Promise<void> {
+  if (!env.SEED_ADMIN_EMAIL || !env.SEED_ADMIN_PASSWORD) return;
+  try {
+    const result = await seedAdmin(prisma, {
+      email: env.SEED_ADMIN_EMAIL,
+      password: env.SEED_ADMIN_PASSWORD,
+      name: env.SEED_ADMIN_NAME,
+      createOnly: true,
+    });
+    if (result === 'created') logger.info({ email: env.SEED_ADMIN_EMAIL }, 'super admin created from SEED_ADMIN_* settings');
+  } catch (err) {
+    logger.error({ err }, 'could not create the super admin from SEED_ADMIN_* settings');
+  }
+}
+
+void ensureSuperAdmin().then(() => {
+  if (env.SYNC_ON_STARTUP) void startupSync();
+});
 
 let shuttingDown = false;
 

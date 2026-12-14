@@ -86,7 +86,7 @@ Each run fetches one snapshot per instrument and stores that session's daily can
 # every 5 min while trading, at the close, and a final pass for final candles
 SYNC_CRON=*/5 11-14 * * 0-4;0 15 * * 0-4;20 15 * * 0-4
 SYNC_CRON_TZ=Asia/Kathmandu
-SYNC_ON_STARTUP=true   # also sync once when the API starts
+SYNC_ON_STARTUP=true   # sync once on `npm run dev`/`start`; seeds instruments first if the table is empty
 ```
 
 Runs never overlap: a fire during a run is skipped, and the ingestion lock also stops overlap with a manual `npm run sync`. Shutdown stops the schedule and lets a running sync finish its current item. `GET /api/v1/health` reports `syncScheduler` with `nextRunAt`, `running` and the last run's outcome. This works for a single API instance. With several instances, set `SYNC_CRON` on only one of them, or use an external scheduler.
@@ -324,9 +324,20 @@ Group investment portfolios: members pay a monthly contribution, the admin inves
 
 ### Setup
 
+Set the super admin in `.env`. When the API starts, it creates this account (active, admin role, platform admin) if the email has no account yet. It never changes an existing account, so a password changed in the app stays changed.
+
+```env
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_PASSWORD=at-least-8-chars
+SEED_ADMIN_NAME=Admin
+```
+
 ```bash
 npm run db:deploy                                  # adds the account and portfolio tables
-npm run make-platform-admin -- --email you@example.com   # after signing up on the site
+npm run dev                                        # creates the super admin from .env
+npm run db:seed:admin                              # or create/repair it without starting the API
+npm run db:seed:admin -- --reset-password          # set its password back to SEED_ADMIN_PASSWORD
+npm run make-platform-admin -- --email you@example.com   # promote another existing account
 ```
 
 Or list platform admins in `PLATFORM_ADMIN_EMAILS`, and they are promoted when they sign up or log in. Uploaded files go to `UPLOAD_DIR` (default `./uploads`, git-ignored).

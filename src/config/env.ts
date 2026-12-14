@@ -72,6 +72,18 @@ const envSchema = z.object({
   UPLOAD_DIR: z.string().default('uploads'),
   UPLOAD_MAX_MB: int(5, 1).pipe(z.number().max(50)),
 
+  SEED_ADMIN_EMAIL: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .default('')
+    .refine((v) => v === '' || z.email().safeParse(v).success, 'must be a valid email'),
+  SEED_ADMIN_PASSWORD: z
+    .string()
+    .default('')
+    .refine((v) => v === '' || v.length >= 8, 'must be at least 8 characters'),
+  SEED_ADMIN_NAME: z.string().trim().min(1).default('Admin'),
+
   SMTP_HOST: z.string().trim().default(''),
   SMTP_PORT: int(587, 1),
   SMTP_SECURE: bool,
