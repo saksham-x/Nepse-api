@@ -19,14 +19,42 @@ export interface MaintenanceResult {
 
 /** Active equities that are missing most of their daily history: new listings, or a database that was never backfilled. */
 export async function symbolsNeedingHistory(today = kathmanduDate()): Promise<string[]> {
-  const instruments = await prisma.instrument.findMany({ where: { isActive: true, instrumentType: 'Equity' }, select: { id: true, symbol: true } });
+  const instruments = await prisma.instrument.findMany({ where: { isActive: true, instrumentType: 'Equity' }, select: { id: true, symbol: true, createdAt: true } });
   const counts = await prisma.dailyCandle.groupBy({
     by: ['instrumentId'],
     where: { instrumentId: { in: instruments.map((i) => i.id) }, tradeDate: { gte: tradeDateToDb(addDays(today, -430)) } },
     _count: { _all: true },
   });
   const have = new Map(counts.map((c) => [c.instrumentId, c._count._all]));
-  return instruments.filter((i) => (have.get(i.id) ?? 0) < MIN_HISTORY_SESSIONS).map((i) => i.symbol).sort();
+  const recent = await recentlyImported();
+  return instruments
+    .filter((i) => (have.get(i.id) ?? 0) < MIN_HISTORY_SESSIONS && !recent.symbols.has(i.symbol) && !(recent.allAt && i.createdAt <= recent.allAt))
+    .map((i) => i.symbol)
+    .sort();
+}
+
+/** How long an imported history counts as done. Thinly traded stocks (promoter shares) never reach 200 sessions. */
+export const HISTORY_REIMPORT_AFTER_MS = 7 * 24 * 60 * 60_000;
+
+/** Symbols whose NEPSE history was imported successfully within the last week; `allAt` is the latest full import. */
+async function recentlyImported(): Promise<{ allAt: Date | null; symbols: Set<string> }> {
+  const runs = await prisma.ingestionRun.findMany({
+    where: { type: 'BACKFILL', status: 'SUCCEEDED', startedAt: { gte: new Date(Date.now() - HISTORY_REIMPORT_AFTER_MS) } },
+    select: { params: true, startedAt: true },
+  });
+  const symbols = new Set<string>();
+  let allAt: Date | null = null;
+  for (const { params, startedAt } of runs) {
+    const p = params as { source?: unknown; symbols?: unknown } | null;
+    if (p?.source !== 'nepse-history') continue;
+    // A full import covers the instruments that existed when it started, not listings added since.
+    if (p.symbols === 'ALL') {
+      if (!allAt || startedAt > allAt) allAt = startedAt;
+      continue;
+    }
+    if (Array.isArray(p.symbols)) for (const s of p.symbols) if (typeof s === 'string') symbols.add(s);
+  }
+  return { allAt, symbols };
 }
 
 /**
