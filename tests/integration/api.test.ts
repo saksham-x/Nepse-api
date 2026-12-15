@@ -262,3 +262,18 @@ describe('indicators', () => {
     expectError(await request(app).get('/api/v1/indicators/ADBL'), 400, 'VALIDATION_ERROR');
   });
 });
+
+describe('signals', () => {
+  it('returns a buy/hold/sell verdict with each rule and a disclaimer', async () => {
+    const res = await request(app).get('/api/v1/signals/ADBL');
+    expect(res.status).toBe(200);
+    expect(['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL', null]).toContain(res.body.data.signal);
+    expect(Array.isArray(res.body.data.rules)).toBe(true);
+    expect(res.body.meta).toMatchObject({ symbol: 'ADBL', interval: '1d', basis: 'closed-sessions' });
+    expect(res.body.meta.disclaimer).toMatch(/not financial advice/i);
+  });
+
+  it('returns 404 for an unknown symbol', async () => {
+    expectError(await request(app).get('/api/v1/signals/NOPE'), 404, 'INSTRUMENT_NOT_FOUND');
+  });
+});
