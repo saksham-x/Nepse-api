@@ -58,6 +58,10 @@ const envSchema = z.object({
   QUOTE_MAX_AGE_SECONDS: int(300, 1),
   QUOTE_ON_DEMAND_REFRESH: bool,
   HISTORY_ON_DEMAND: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
+  SIGNAL_MIN_TURNOVER: int(5_000_000, 0),
+  SIGNAL_MIN_ACTIVE_SESSIONS: int(15, 0),
+  MAINTENANCE_ON_STARTUP: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
+  MAINTENANCE_CRON: z.string().trim().default('45 15 * * *'),
 
   LIVE_FEED_ENABLED: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
   LIVE_POLL_OPEN_SECONDS: int(10, 5),

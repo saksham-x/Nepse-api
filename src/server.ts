@@ -11,6 +11,7 @@ import {
   type SyncScheduler,
 } from './modules/ingestion/sync-scheduler.js';
 import { seedInstruments } from './modules/instruments/seed-instruments.js';
+import { createMaintenanceScheduler } from './modules/maintenance/maintenance.js';
 import { seedAdmin } from './modules/rbac/seed-admin.js';
 import { attachRealtime } from './modules/realtime/realtime.server.js';
 
@@ -58,6 +59,16 @@ if (env.SYNC_CRON.length > 0) {
   scheduleNextSync();
 }
 
+if (env.MAINTENANCE_CRON) validateCronExpressions([env.MAINTENANCE_CRON], env.SYNC_CRON_TZ);
+// Upkeep that used to be manual: history for new listings and fresh bonus/right issues.
+const maintenance = createMaintenanceScheduler({
+  logger,
+  cron: env.MAINTENANCE_CRON,
+  timezone: env.SYNC_CRON_TZ,
+  onStartup: env.MAINTENANCE_ON_STARTUP,
+  startupDelayMs: 60_000,
+});
+
 async function startupSync(): Promise<void> {
   try {
     if ((await prisma.instrument.count()) === 0) {
@@ -99,6 +110,7 @@ async function ensureSuperAdmin(): Promise<void> {
 
 void ensureSuperAdmin().then(() => {
   if (env.SYNC_ON_STARTUP) void startupSync();
+  maintenance.start();
 });
 
 let shuttingDown = false;
@@ -117,12 +129,14 @@ async function shutdown(signal: string): Promise<void> {
   shutdownController.abort();
   clearTimeout(schedulerTimer);
   const cronStopped = cronScheduler?.stop();
+  const maintenanceStopped = maintenance.stop();
   await realtime.close();
   const closed = new Promise<void>((resolve) => server.close(() => resolve()));
   server.closeIdleConnections();
   await closed;
   await runningSync;
   await cronStopped;
+  await maintenanceStopped;
   await prisma.$disconnect();
   logger.info('shutdown complete');
   process.exit(0);

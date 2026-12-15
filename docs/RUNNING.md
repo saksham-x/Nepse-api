@@ -177,6 +177,21 @@ Set `SYNC_INTERVAL_MINUTES=15` in `.env`. The API server then syncs on its own w
 
 Overlapping runs are prevented automatically: a second sync exits with code `3` instead of running.
 
+### Automatic upkeep
+
+These used to be manual and now run on their own:
+
+| When | What runs | Turn it off |
+| --- | --- | --- |
+| Before `npm run dev` / `npm start` | `scripts/prepare.mjs`: apply pending migrations, regenerate the Prisma client | Run `tsx watch src/server.ts` directly |
+| About a minute after the server starts | Maintenance: import a year of history for equities with fewer than 200 recent sessions (new listings), then refresh bonus/right issues older than 7 days | `MAINTENANCE_ON_STARTUP=false` |
+| Daily at 15:45 Nepal time | The same maintenance, after the final sync | `MAINTENANCE_CRON=` (empty) |
+
+Both maintenance steps skip work that is already done, so a restart costs a few seconds. If a sync holds the ingestion lock, the history import waits and retries every 2 minutes.
+Run it by hand with `npm run maintenance`.
+
+On Windows, regenerating the Prisma client fails while another nepse-api process is running (the engine file is locked). The prepare step then warns and the server starts anyway; stop the other process and start again to finish it.
+
 ---
 
 ## 11. Import older history (optional)
@@ -221,9 +236,13 @@ The integration tests apply migrations to `nepse_test` and delete its data. They
 | `npm run build` | Compile TypeScript to `dist/` |
 | `npm start` | Run the compiled API |
 | `npm run db:deploy` | Apply database migrations |
+| `npm run db:prepare` | Apply migrations and regenerate the Prisma client (runs before `dev` and `start`) |
 | `npm run db:migrate` | Create a new migration after editing `prisma/schema.prisma` |
 | `npm run db:seed` | Insert or refresh the symbol list |
 | `npm run sync` | Fetch the latest snapshot (`--symbols`, `--force`) |
+| `npm run history` | Import a year of daily history for every instrument (`--symbols`) |
+| `npm run corporate-actions` | Fetch bonus/right issues from NEPSE (`--symbols`, `--force`); skips ones fetched in the last 7 days |
+| `npm run maintenance` | History for stocks missing it, plus stale bonus/right issues (also runs at startup and daily) |
 | `npm run backfill -- --file x.csv` | Import CSV history (`--dry-run`, `--overwrite`, `--from`, `--to`, `--symbols`) |
 | `npm test` | Unit and API tests |
 | `npm run test:integration` | MySQL repository tests |

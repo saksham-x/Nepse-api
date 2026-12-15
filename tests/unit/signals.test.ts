@@ -104,12 +104,17 @@ describe('signal engine', () => {
 
   it('treats a drop beyond the 10% circuit as a bonus adjustment and ignores sessions before it', () => {
     const closes = [...wavy(300, 100, 0.2), ...wavy(50, 130, 0.2)]; // 160 → 130 overnight: about −19%
-    const candles = series(closes);
+    const candles = series(closes).map((c, i) => (i === 300 ? { ...c, open: c.close } : c)); // opens at the new base price
     expect(findAdjustmentGap(candles)).toBe(300);
     const r = evaluateSignals(candles);
     expect(r.warnings.map((w) => w.code)).toContain('PRICE_ADJUSTMENT');
     expect(r.barsUsed).toBe(50);
     expect(r.rules.find((x) => x.id === 'range_52w')?.available).toBe(false);
+  });
+
+  it('does not treat a sell-off that only closes far down as an adjustment', () => {
+    const candles = series([...ramp(100, 100, 0), 85]); // opens at 100, closes 15% lower
+    expect(findAdjustmentGap(candles)).toBeNull();
   });
 
   it('does not treat a normal 10% limit-down day as an adjustment', () => {

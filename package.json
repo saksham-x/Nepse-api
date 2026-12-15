@@ -8,8 +8,10 @@
     "node": ">=20.19.0"
   },
   "scripts": {
+    "predev": "node scripts/prepare.mjs",
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.build.json",
+    "prestart": "node scripts/prepare.mjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -24,6 +26,9 @@
     "sync": "tsx src/jobs/sync-market-data.ts",
     "backfill": "tsx src/jobs/backfill-candles.ts",
     "history": "tsx src/jobs/import-history.ts",
+    "corporate-actions": "tsx src/jobs/sync-corporate-actions.ts",
+    "maintenance": "tsx src/jobs/maintenance.ts",
+    "db:prepare": "node scripts/prepare.mjs",
     "postinstall": "prisma generate",
     "make-platform-admin": "tsx src/jobs/make-platform-admin.ts"
   },

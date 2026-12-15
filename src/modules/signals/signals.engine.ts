@@ -9,6 +9,7 @@ import { rsi } from '../indicators/calculations/rsi.js';
 import { sma } from '../indicators/calculations/sma.js';
 import { stochastic } from '../indicators/calculations/stochastic.js';
 import type { Candle } from '../market-data/market-data.types.js';
+import { adjustForCorporateActions, type AppliedAdjustment, type PriceAction } from './price-adjustments.js';
 
 export type SignalLabel = 'STRONG_BUY' | 'BUY' | 'HOLD' | 'SELL' | 'STRONG_SELL';
 export type Vote = -1 | 0 | 1;
@@ -42,6 +43,8 @@ export interface SignalEvaluation {
   counts: { bullish: number; neutral: number; bearish: number; unavailable: number };
   rules: RuleResult[];
   levels: { atr14: number; atrPercent: number; stopLoss: number } | null;
+  /** Bonus/right issues the prices were back-adjusted for, oldest first. */
+  adjustments: AppliedAdjustment[];
   warnings: SignalWarning[];
 }
 
@@ -69,13 +72,16 @@ const sign = (x: number): Vote => (x > 0 ? 1 : x < 0 ? -1 : 0);
 const fmt = (x: number, d = 2) => x.toFixed(d);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
-/** Index of the most recent bar that opened or closed > 10.5% below the previous close, if within the lookback. */
+/**
+ * Index of the most recent bar that opened > 10.5% below the previous close, if within the lookback. An adjustment
+ * shows in the open (trading starts from NEPSE's new base price); a session that only closes that low is a real sell-off.
+ */
 export function findAdjustmentGap(candles: readonly Candle[]): number | null {
   const stop = Math.max(1, candles.length - ADJUSTMENT_LOOKBACK);
   for (let i = candles.length - 1; i >= stop; i--) {
     const prev = (candles[i - 1] as Candle).close;
     const c = candles[i] as Candle;
-    if (prev > 0 && Math.min(c.open, c.close) < prev * ADJUSTMENT_GAP_RATIO) return i;
+    if (prev > 0 && c.open < prev * ADJUSTMENT_GAP_RATIO) return i;
   }
   return null;
 }
@@ -287,18 +293,21 @@ const TOTAL_WEIGHT = 3 * GROUP_WEIGHT.trend + 3 * GROUP_WEIGHT.momentum + 4 * GR
  * Scores the technical rules on closed daily candles (oldest first). Each rule votes +1 / 0 / −1, votes are
  * weighted by group, and the weighted sum is scaled to −100…+100 over the rules that had enough history.
  */
-export function evaluateSignals(candles: readonly Candle[], options: { today?: string } = {}): SignalEvaluation {
+export function evaluateSignals(raw: readonly Candle[], options: { today?: string; actions?: readonly PriceAction[] } = {}): SignalEvaluation {
   const warnings: SignalWarning[] = [];
+  const adjusted = options.actions?.length ? adjustForCorporateActions(raw, options.actions) : null;
+  const candles: readonly Candle[] = adjusted ? adjusted.candles : raw;
+  const adjustments = adjusted?.applied ?? [];
   let series = candles;
 
   const gap = findAdjustmentGap(candles);
   if (gap !== null) {
     const g = candles[gap] as Candle;
     const prev = (candles[gap - 1] as Candle).close;
-    const drop = (1 - Math.min(g.open, g.close) / prev) * 100;
+    const drop = (1 - g.open / prev) * 100;
     warnings.push({
       code: 'PRICE_ADJUSTMENT',
-      message: `Price fell ${fmt(drop, 1)}% on ${g.time}, more than the 10% daily limit allows. This is likely a bonus or right share adjustment, so only sessions from ${g.time} onward are used.`,
+      message: `Price opened ${fmt(drop, 1)}% lower on ${g.time}, more than the 10% daily limit allows. NEPSE lists no matching bonus or right issue, so only sessions from ${g.time} onward are used.`,
     });
     series = candles.slice(gap);
   }
@@ -308,7 +317,7 @@ export function evaluateSignals(candles: readonly Candle[], options: { today?: s
 
   if (!last || series.length < MIN_BARS) {
     warnings.unshift({ code: 'INSUFFICIENT_DATA', message: `Needs at least ${MIN_BARS} closed sessions; only ${series.length} available.` });
-    return { signal: null, score: null, asOf: last?.time ?? null, close: last?.close ?? null, coverage: 0, barsUsed: series.length, counts: empty, rules: [], levels: null, warnings };
+    return { signal: null, score: null, asOf: last?.time ?? null, close: last?.close ?? null, coverage: 0, barsUsed: series.length, counts: empty, rules: [], levels: null, adjustments, warnings };
   }
 
   const rules: RuleResult[] = buildRules(series).map(({ evaluate, ...def }) => {
@@ -319,8 +328,8 @@ export function evaluateSignals(candles: readonly Candle[], options: { today?: s
 
   const usable = rules.filter((r) => r.available);
   const weightUsed = usable.reduce((t, r) => t + r.weight, 0);
-  const raw = usable.reduce((t, r) => t + r.vote * r.weight, 0);
-  const score = weightUsed > 0 ? Math.round((raw / weightUsed) * 100) : 0;
+  const weightedVotes = usable.reduce((t, r) => t + r.vote * r.weight, 0);
+  const score = weightUsed > 0 ? Math.round((weightedVotes / weightUsed) * 100) : 0;
   const coverage = round(weightUsed / TOTAL_WEIGHT, 2);
 
   if (coverage < 1) {
@@ -353,6 +362,7 @@ export function evaluateSignals(candles: readonly Candle[], options: { today?: s
     },
     rules,
     levels,
+    adjustments,
     warnings,
   };
 }

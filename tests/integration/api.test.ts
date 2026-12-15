@@ -35,6 +35,11 @@ vi.mock('../../src/modules/ingestion/ingestion.service.js', () => ({
   getIngestionService: () => ({ refreshInstrument: state.refresh }),
 }));
 
+vi.mock('../../src/modules/corporate-actions/corporate-actions.service.js', () => ({
+  ensureCorporateActions: async () => undefined,
+  loadPriceActions: async () => new Map(),
+}));
+
 const { createApp } = await import('../../src/app.js');
 const { env } = await import('../../src/config/env.js');
 const { ProviderError } = await import('../../src/modules/ingestion/providers/provider-error.js');

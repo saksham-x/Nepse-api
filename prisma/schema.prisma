@@ -8,22 +8,55 @@ datasource db {
 }
 
 model Instrument {
-  id              Int       @id @default(autoincrement())
-  symbol          String    @unique @db.VarChar(20)
-  nepseSecurityId Int       @unique @map("nepse_security_id")
-  name            String?   @db.VarChar(255)
-  sector          String?   @db.VarChar(120)
-  instrumentType  String?   @map("instrument_type") @db.VarChar(60)
-  isActive        Boolean   @default(true) @map("is_active")
-  lastSyncedAt    DateTime? @map("last_synced_at") @db.DateTime(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+  id                       Int       @id @default(autoincrement())
+  symbol                   String    @unique @db.VarChar(20)
+  nepseSecurityId          Int       @unique @map("nepse_security_id")
+  name                     String?   @db.VarChar(255)
+  sector                   String?   @db.VarChar(120)
+  instrumentType           String?   @map("instrument_type") @db.VarChar(60)
+  isActive                 Boolean   @default(true) @map("is_active")
+  lastSyncedAt             DateTime? @map("last_synced_at") @db.DateTime(3)
+  /// When this instrument's bonus/right history was last fetched from NEPSE.
+  corporateActionsSyncedAt DateTime? @map("corporate_actions_synced_at") @db.DateTime(3)
+  createdAt                DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt                DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
 
-  candles DailyCandle[]
-  quote   Quote?
+  candles          DailyCandle[]
+  quote            Quote?
+  corporateActions CorporateAction[]
 
   @@index([name])
   @@map("instruments")
+}
+
+enum CorporateActionKind {
+  BONUS
+  RIGHT
+}
+
+/// Bonus and right share issues as NEPSE lists them (security/corporate-actions). Used to adjust
+/// historical prices for technical signals; stored candles stay unadjusted.
+model CorporateAction {
+  id            Int                 @id @default(autoincrement())
+  instrumentId  Int                 @map("instrument_id")
+  nepseActionId Int                 @unique @map("nepse_action_id")
+  kind          CorporateActionKind
+  status        String              @db.VarChar(40)
+  bonusPercent  Decimal?            @map("bonus_percent") @db.Decimal(12, 6)
+  rightPercent  Decimal?            @map("right_percent") @db.Decimal(12, 6)
+  rightPrice    Decimal?            @map("right_price") @db.Decimal(14, 4)
+  cashDividend  Decimal?            @map("cash_dividend") @db.Decimal(12, 6)
+  ratioNum      Int?                @map("ratio_num")
+  ratioDen      Int?                @map("ratio_den")
+  fiscalYear    String?             @map("fiscal_year") @db.VarChar(20)
+  submittedAt   DateTime            @map("submitted_at") @db.DateTime(3)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.DateTime(3)
+
+  instrument Instrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@index([instrumentId, submittedAt])
+  @@map("corporate_actions")
 }
 
 model DailyCandle {

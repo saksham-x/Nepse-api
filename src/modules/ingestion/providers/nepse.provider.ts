@@ -83,6 +83,24 @@ export class NepseProvider {
     );
   }
 
+  /** Bonus and right share issues for one security, as approved by NEPSE (newest first). */
+  getCorporateActions(securityId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
+    return this.withSession((session) =>
+      this.request(`/api/nots/security/corporate-actions/${securityId}`, {
+        headers: { Authorization: session.authorization, 'Content-Type': 'application/json' },
+      }),
+    );
+  }
+
+  /** Daily index sessions, newest first. NEPSE serves about the last year. */
+  getIndexHistory(indexId: number, size = 1000): Promise<{ data: unknown; marketStatus: MarketStatus }> {
+    return this.withSession((session) =>
+      this.request(`/api/nots/index/history/${indexId}?page=0&size=${size}`, {
+        headers: { Authorization: session.authorization, 'Content-Type': 'application/json' },
+      }),
+    );
+  }
+
   getIndexGraph(indexId: number): Promise<{ data: unknown; marketStatus: MarketStatus }> {
     return this.withSession((session) =>
       this.request(`/api/nots/graph/index/${indexId}`, {

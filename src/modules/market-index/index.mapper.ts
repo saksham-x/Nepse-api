@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { round } from '../../common/utils/serialize.js';
 import { parseKathmanduDateTime } from '../../common/utils/time.js';
 import { indexSummaryItemSchema, indexSummaryResponseSchema, indexGraphResponseSchema, type MarketStatus } from '../ingestion/providers/nepse.types.js';
@@ -84,4 +85,56 @@ export function mergePoints(existing: readonly IndexPoint[], incoming: readonly 
   for (const p of existing) byTime.set(p.time, p);
   for (const p of incoming) byTime.set(p.time, p);
   return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+export interface IndexDailyCandle {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  /** Shares traded across the market that session. */
+  volume: number | null;
+  /** Rupee turnover across the market that session. */
+  turnover: number | null;
+}
+
+const historyRowSchema = z.object({
+  businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  closingIndex: z.number().nullish(),
+  openIndex: z.number().nullish(),
+  highIndex: z.number().nullish(),
+  lowIndex: z.number().nullish(),
+  turnoverValue: z.number().nullish(),
+  turnoverVolume: z.number().nullish(),
+});
+
+const historyResponseSchema = z.object({ content: z.array(z.unknown()) });
+
+/**
+ * Maps NEPSE's daily index history to candles, oldest first. Rows without a closing value (today's
+ * session while it is still trading) are dropped; missing open/high/low fall back to the close.
+ */
+export function mapIndexHistory(data: unknown): IndexDailyCandle[] {
+  const parsed = historyResponseSchema.safeParse(data);
+  if (!parsed.success) return [];
+  const byDate = new Map<string, IndexDailyCandle>();
+  for (const raw of parsed.data.content) {
+    const row = historyRowSchema.safeParse(raw);
+    if (!row.success) continue;
+    const r = row.data;
+    const close = positive(r.closingIndex);
+    if (close === null) continue;
+    const open = positive(r.openIndex) ?? close;
+    byDate.set(r.businessDate, {
+      time: r.businessDate,
+      open,
+      high: Math.max(positive(r.highIndex) ?? close, open, close),
+      low: Math.min(positive(r.lowIndex) ?? close, open, close),
+      close,
+      volume: positive(r.turnoverVolume),
+      turnover: positive(r.turnoverValue),
+    });
+  }
+  return [...byDate.values()].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }

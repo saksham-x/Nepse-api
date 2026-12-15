@@ -9,6 +9,7 @@ import { meRouter } from '../modules/portfolios/me.routes.js';
 import { memberRouter } from '../modules/portfolios/member.routes.js';
 import { indicatorsRouter } from '../modules/indicators/indicators.routes.js';
 import { signalsRouter } from '../modules/signals/signals.routes.js';
+import { marketIndexRouter } from '../modules/market-index/market-index.routes.js';
 import { instrumentsRouter } from '../modules/instruments/instruments.routes.js';
 import { getActiveSyncScheduler } from '../modules/ingestion/sync-scheduler.js';
 import { lastSuccessfulSyncAt } from '../modules/market-data/market-data.repository.js';
@@ -39,6 +40,7 @@ apiRouter.use('/instruments', instrumentsRouter);
 apiRouter.use('/market-data', marketDataRouter);
 apiRouter.use('/indicators', indicatorsRouter);
 apiRouter.use('/signals', signalsRouter);
+apiRouter.use('/market-index', marketIndexRouter);
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/me', meRouter);
