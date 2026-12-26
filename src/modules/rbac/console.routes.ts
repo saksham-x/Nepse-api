@@ -110,7 +110,7 @@ async function assertNotLastAdmin(userId: number): Promise<void> {
 
 async function findRole(roleId: number | undefined): Promise<Role> {
   const role = roleId ? await prisma.role.findUnique({ where: { id: roleId } }) : await prisma.role.findUnique({ where: { key: DEFAULT_ROLE_KEY } });
-  if (!role) throw roleId ? notFound('Role') : conflict('The default "user" role is missing. Run npm run db:seed:admin in nepse-api.');
+  if (!role) throw roleId ? notFound('Role') : conflict('The default "user" role is missing. Run npm run db:seed:admin in mero-investment-api.');
   return role;
 }
 

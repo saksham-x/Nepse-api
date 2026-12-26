@@ -1,4 +1,4 @@
-# nepse-api
+# mero-investment-api
 
 Backend for a small NEPSE analysis and charting app: instrument search, daily OHLCV candles (with weekly and monthly aggregation), latest quotes with freshness metadata, and SMA/EMA/RSI/MACD indicators.
 
@@ -320,7 +320,7 @@ Stack traces are only included when `NODE_ENV=development`. Database messages, p
 
 ## Accounts and portfolios
 
-Group investment portfolios: members pay a monthly contribution, the admin invests it, and everyone owns **units** of the pool. Two web apps use these routes: the member area and platform admin in `nepse-summary-frontend`, and the portfolio admin portal in `nepse-admin`.
+Group investment portfolios: members pay a monthly contribution, the admin invests it, and everyone owns **units** of the pool. Two web apps use these routes: the member area and platform admin in `mero-investment-frontend`, and the portfolio admin portal in `mero-investment-admin`.
 
 ### Setup
 

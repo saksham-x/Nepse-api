@@ -18,7 +18,7 @@ import { attachRealtime } from './modules/realtime/realtime.server.js';
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 const server: Server = createApp().listen(env.PORT, env.HOST, () => {
-  logger.info({ host: env.HOST, port: env.PORT, env: env.NODE_ENV }, 'nepse-api listening');
+  logger.info({ host: env.HOST, port: env.PORT, env: env.NODE_ENV }, 'mero-investment-api listening');
 });
 const realtime = attachRealtime(server);
 

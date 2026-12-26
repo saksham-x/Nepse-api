@@ -1,5 +1,5 @@
 {
-  "name": "nepse-api",
+  "name": "mero-investment-api",
   "version": "1.0.0",
   "private": true,
   "description": "Backend for a small-scale NEPSE analysis and charting system, with group portfolio accounts",

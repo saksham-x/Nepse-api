@@ -3,7 +3,7 @@ import { env } from './env.js';
 
 export const logger = pino({
   level: env.LOG_LEVEL,
-  base: { service: 'nepse-api' },
+  base: { service: 'mero-investment-api' },
   timestamp: pino.stdTimeFunctions.isoTime,
   redact: {
     paths: [

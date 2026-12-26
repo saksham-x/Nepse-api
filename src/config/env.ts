@@ -93,7 +93,7 @@ const envSchema = z.object({
   SMTP_SECURE: bool,
   SMTP_USER: z.string().default(''),
   SMTP_PASS: z.string().default(''),
-  MAIL_FROM: z.string().default('NEPSE Portfolio <no-reply@localhost>'),
+  MAIL_FROM: z.string().default('Mero Investment <no-reply@localhost>'),
   MAIL_OUTBOX_DIR: z.string().default('mail-outbox'),
   MEMBER_APP_URL: z.url().default('http://localhost:5173').transform((v) => v.replace(/\/+$/, '')),
   ADMIN_APP_URL: z.url().default('http://localhost:5174').transform((v) => v.replace(/\/+$/, '')),

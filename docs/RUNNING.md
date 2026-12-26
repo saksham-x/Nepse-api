@@ -1,4 +1,4 @@
-# Running nepse-api
+# Running mero-investment-api
 
 A step-by-step guide to running the backend on a Windows machine, from a fresh checkout to a working API. Commands are for **PowerShell**. For the full API reference and design notes, see [../README.md](../README.md).
 
@@ -49,7 +49,7 @@ EXIT;
 ## 3. Configure the project
 
 ```powershell
-cd "D:\Saksham full stack\Nepse-summary\nepse-api"
+cd "D:\Saksham full stack\Mero Investment\mero-investment-api"
 Copy-Item .env.example .env
 ```
 
@@ -167,7 +167,7 @@ NEPSE only provides today's snapshot, so the sync must run **every trading day**
 4. Action: **Start a program**:
    - Program: `node`, or the full path from `(Get-Command node).Source`
    - Arguments: `dist\jobs\sync-market-data.js`
-   - Start in: `D:\Saksham full stack\Nepse-summary\nepse-api`. This is required so `.env` is found.
+   - Start in: `D:\Saksham full stack\Mero Investment\mero-investment-api`. This is required so `.env` is found.
 
 To keep quotes fresh during trading hours, add a second trigger that repeats every 5–15 minutes between 11:00 and 15:00.
 
@@ -190,7 +190,7 @@ These used to be manual and now run on their own:
 Both maintenance steps skip work that is already done, so a restart costs a few seconds. If a sync holds the ingestion lock, the history import waits and retries every 2 minutes.
 Run it by hand with `npm run maintenance`.
 
-On Windows, regenerating the Prisma client fails while another nepse-api process is running (the engine file is locked). The prepare step then warns and the server starts anyway; stop the other process and start again to finish it.
+On Windows, regenerating the Prisma client fails while another mero-investment-api process is running (the engine file is locked). The prepare step then warns and the server starts anyway; stop the other process and start again to finish it.
 
 ---
 

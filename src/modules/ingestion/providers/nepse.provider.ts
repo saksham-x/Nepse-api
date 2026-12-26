@@ -210,7 +210,7 @@ export class NepseProvider {
     try {
       res = await this.fetchImpl(url, {
         ...init,
-        headers: { Accept: 'application/json', 'User-Agent': 'nepse-api/1.0', ...init.headers },
+        headers: { Accept: 'application/json', 'User-Agent': 'mero-investment-api/1.0', ...init.headers },
         signal: AbortSignal.timeout(this.options.timeoutMs),
       });
     } catch (err) {
