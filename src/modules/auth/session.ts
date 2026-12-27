@@ -6,7 +6,10 @@ import { prisma } from '../../config/prisma.js';
 import { accessOf, roleInclude, type Access, type UserWithRole } from '../rbac/rbac.js';
 
 export const SESSION_COOKIE = 'nepse_sid';
+export const ADMIN_SESSION_COOKIE = 'nepse_admin_sid';
 const TOUCH_INTERVAL_MS = 5 * 60_000;
+
+const cookieName = (req: Request) => (req.adminPortal ? ADMIN_SESSION_COOKIE : SESSION_COOKIE);
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -39,12 +42,12 @@ export async function createSession(req: Request, res: Response, userId: number)
   const session = await prisma.session.create({
     data: { id: hashToken(token), userId, expiresAt, userAgent: req.headers['user-agent']?.slice(0, 255) ?? null },
   });
-  res.cookie(SESSION_COOKIE, token, { ...cookieOptions(), expires: expiresAt });
+  res.cookie(cookieName(req), token, { ...cookieOptions(), expires: expiresAt });
   return session;
 }
 
 export async function resolveSession(req: Request): Promise<AuthContext | null> {
-  const token = readCookie(req, SESSION_COOKIE);
+  const token = readCookie(req, cookieName(req));
   if (!token) return null;
   const session = await prisma.session.findUnique({ where: { id: hashToken(token) }, include: { user: { include: roleInclude } } });
   if (!session) return null;
@@ -60,9 +63,9 @@ export async function resolveSession(req: Request): Promise<AuthContext | null> 
 }
 
 export async function destroySession(req: Request, res: Response): Promise<void> {
-  const token = readCookie(req, SESSION_COOKIE);
+  const token = readCookie(req, cookieName(req));
   if (token) await prisma.session.deleteMany({ where: { id: hashToken(token) } });
-  res.clearCookie(SESSION_COOKIE, cookieOptions());
+  res.clearCookie(cookieName(req), cookieOptions());
 }
 
 export const adminSessionActive = (session: Session) => !!session.adminUntil && session.adminUntil > new Date();

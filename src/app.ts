@@ -9,7 +9,7 @@ import { AppError, ErrorCode } from './common/errors/app-error.js';
 import { errorHandler } from './common/middleware/error-handler.js';
 import { notFound } from './common/middleware/not-found.js';
 import { requestId } from './common/middleware/request-id.js';
-import { checkOrigin } from './modules/auth/auth.middleware.js';
+import { checkOrigin, markAdminPortal } from './modules/auth/auth.middleware.js';
 import { apiRouter } from './routes/index.js';
 
 export function createApp(): Express {
@@ -54,6 +54,7 @@ export function createApp(): Express {
   app.use('/api', checkOrigin);
 
   app.use('/api/v1', apiRouter);
+  app.use('/api/admin/v1', markAdminPortal, apiRouter);
 
   app.use(notFound);
   app.use(errorHandler);

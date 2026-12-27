@@ -8,6 +8,7 @@ declare global {
   namespace Express {
     interface Request {
       auth?: AuthContext;
+      adminPortal?: boolean;
     }
   }
 }
@@ -21,6 +22,11 @@ export function checkOrigin(req: Request, _res: Response, next: NextFunction): v
   if (env.NODE_ENV !== 'production' && LOCALHOST_ORIGIN.test(origin)) return next();
   next(new AppError(403, ErrorCode.FORBIDDEN, 'Request origin is not allowed'));
 }
+
+export const markAdminPortal: RequestHandler = (req, _res, next) => {
+  req.adminPortal = true;
+  next();
+};
 
 export function auth(req: Request): AuthContext {
   if (!req.auth) throw new AppError(401, ErrorCode.UNAUTHENTICATED, 'Please log in');

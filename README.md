@@ -370,6 +370,7 @@ A portfolio always keeps at least one admin. A member holding units can't be rem
 
 - Passwords: scrypt (N=16384, r=8, p=1, 16-byte salt). Unknown emails take the same time to reject.
 - Sessions: a random 256-bit token in an `httpOnly`, `SameSite=Lax` cookie (`Secure` in production). Only its SHA-256 is stored. Changing your password signs out your other sessions.
+- Separate logins: the member site calls `/api/v1` (cookie `nepse_sid`) and the admin portal calls `/api/admin/v1` (cookie `nepse_admin_sid`). Both paths serve the same routes and permission checks, but logging in or out of one app leaves the other alone.
 - CSRF: on top of SameSite, writes from a browser must come from an origin in `CORS_ORIGINS` (any `localhost` port in development).
 - Rate limits: `AUTH_RATE_LIMIT_MAX` login, register and password attempts per IP per 15 minutes, on top of the global API limit.
 - Uploads: PNG, JPEG or WebP screenshots, and PDF, image, DOCX or XLSX documents, up to `UPLOAD_MAX_MB`. The file's leading bytes must match its declared type. Files are stored under random names outside any static folder and only served through routes that check access. Non-images download as attachments.
@@ -378,7 +379,7 @@ A portfolio always keeps at least one admin. A member holding units can't be rem
 
 ### Routes
 
-All under `/api/v1`. Writes take JSON, except the two uploads (multipart). Same success and error shapes as above.
+All under `/api/v1`, and under `/api/admin/v1` for the admin portal. Writes take JSON, except the two uploads (multipart). Same success and error shapes as above.
 
 | Route | What it does |
 | --- | --- |
